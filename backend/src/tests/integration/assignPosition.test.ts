@@ -6,7 +6,6 @@ import { SessionRequest, PlayerPosition } from "../../utility/types";
 import {
     addAdminSession,
     addPaymentPendingPlayer,
-    markPlayerPaid,
     setSessionState,
     setPlayerState,
     setPlayerTeamId,
@@ -18,6 +17,8 @@ import {
     deleteTeams,
     deletePlayer,
     deleteSession,
+    setupSessionInTeamsState,
+    addConfirmedPlayer,
 } from "./helpers/session.testHelper";
 
 // FEAT-006: PATCH /api/admin/:sessionId/:adminId/:playerId/assignPosition, body { position: 'middle'|'oppo'|'outside'|'lib'|null }.
@@ -52,25 +53,6 @@ const POSITIONS: readonly PlayerPosition[] = ["middle", "oppo", "outside", "lib"
 const NON_CONFIRMED_STATES = ["waitlist", "interested", "payment_pending", "cancelled", "payment_cancelled"] as const;
 const NON_TEAMS_STATES = ["unlocked", "locked", "completed", "cancelled"] as const;
 
-async function setupSessionInTeamsState(capacities: number[]) {
-    const { id, hash } = await addAdminSession(mockSession);
-    await setSessionState(id, "completed");
-
-    const teamsInput = capacities.map((capacity, i) => ({ name: `Team ${String.fromCharCode(65 + i)}`, capacity }));
-    const moveRes = await request(app).patch(`/api/admin/${id}/${hash}/moveToTeams`).send({ teams: teamsInput });
-    if (moveRes.status !== 200) {
-        throw new Error(`setupSessionInTeamsState: moveToTeams failed (${moveRes.status}): ${JSON.stringify(moveRes.body)}`);
-    }
-
-    return { id, hash, teams: await getTeams(id) };
-}
-
-async function addConfirmedPlayer(sessionId: String, email: string) {
-    const { id, hash } = await addPaymentPendingPlayer(sessionId, crypto.randomUUID(), email);
-    await markPlayerPaid(id);
-    return { id, hash };
-}
-
 function assignPosition(sessionId: String, adminHash: string, playerId: String, position: PlayerPosition | null) {
     return request(app).patch(`/api/admin/${sessionId}/${adminHash}/${playerId}/assignPosition`).send({ position });
 }
@@ -79,7 +61,7 @@ describe("assignPosition - happy path", () => {
     let id: String, hash: string, teams: Awaited<ReturnType<typeof getTeams>>, playerId: String;
 
     beforeEach(async () => {
-        ({ id, hash, teams } = await setupSessionInTeamsState([10, 10]));
+        ({ id, hash, teams } = await setupSessionInTeamsState(mockSession, [10, 10]));
         ({ id: playerId } = await addConfirmedPlayer(id, `assignposition-hp-${crypto.randomUUID()}@gmail.com`));
     });
 
@@ -171,7 +153,7 @@ describe("assignPosition - edge cases", () => {
     let id: String, hash: string, playerId: String;
 
     beforeEach(async () => {
-        ({ id, hash } = await setupSessionInTeamsState([10, 10]));
+        ({ id, hash } = await setupSessionInTeamsState(mockSession, [10, 10]));
         ({ id: playerId } = await addConfirmedPlayer(id, `assignposition-edge-${crypto.randomUUID()}@gmail.com`));
     });
 
@@ -212,7 +194,7 @@ describe("assignPosition - edge cases", () => {
 
 describe("assignPosition - cross-feature interaction with assignTeam (FEAT-005)", () => {
     test("reassigning a player's team afterward resets the position this endpoint just set", async () => {
-        const { id, hash, teams } = await setupSessionInTeamsState([10, 10]);
+        const { id, hash, teams } = await setupSessionInTeamsState(mockSession, [10, 10]);
         const { id: playerId } = await addConfirmedPlayer(id, `assignposition-crossfeat-${crypto.randomUUID()}@gmail.com`);
 
         try {
@@ -251,7 +233,7 @@ describe("assignPosition - session state errors", () => {
 
 describe("assignPosition - player & status validation", () => {
     test("rejects a playerId that does not exist", async () => {
-        const { id, hash } = await setupSessionInTeamsState([10, 10]);
+        const { id, hash } = await setupSessionInTeamsState(mockSession, [10, 10]);
 
         try {
             const res = await assignPosition(id, hash, crypto.randomUUID(), "middle");
@@ -263,7 +245,7 @@ describe("assignPosition - player & status validation", () => {
     });
 
     test("rejects a playerId that exists but belongs to a different session", async () => {
-        const { id, hash } = await setupSessionInTeamsState([10, 10]);
+        const { id, hash } = await setupSessionInTeamsState(mockSession, [10, 10]);
         const { id: otherId } = await addAdminSession(mockSession);
         const { id: foreignPlayerId } = await addConfirmedPlayer(otherId, "assignposition-foreign-player@gmail.com");
 
@@ -281,7 +263,7 @@ describe("assignPosition - player & status validation", () => {
     });
 
     test.each(NON_CONFIRMED_STATES)("rejects a player whose state is '%s', not 'confirmed'", async (state) => {
-        const { id, hash } = await setupSessionInTeamsState([10, 10]);
+        const { id, hash } = await setupSessionInTeamsState(mockSession, [10, 10]);
         const { id: playerId } = await addPaymentPendingPlayer(id, crypto.randomUUID(), `assignposition-status-${state}@gmail.com`);
         await setPlayerState(playerId, state);
 
@@ -300,7 +282,7 @@ describe("assignPosition - player & status validation", () => {
 
 describe("assignPosition - admin authorization", () => {
     test("rejects when adminId does not match the session's actual admin", async () => {
-        const { id, teams } = await setupSessionInTeamsState([10, 10]);
+        const { id, teams } = await setupSessionInTeamsState(mockSession, [10, 10]);
         const { id: playerId } = await addConfirmedPlayer(id, "assignposition-badadmin@gmail.com");
 
         try {
@@ -325,7 +307,7 @@ describe("assignPosition - request validation", () => {
     let id: String, hash: string, playerId: String;
 
     beforeEach(async () => {
-        ({ id, hash } = await setupSessionInTeamsState([10, 10]));
+        ({ id, hash } = await setupSessionInTeamsState(mockSession, [10, 10]));
         ({ id: playerId } = await addConfirmedPlayer(id, `assignposition-reqval-${crypto.randomUUID()}@gmail.com`));
     });
 

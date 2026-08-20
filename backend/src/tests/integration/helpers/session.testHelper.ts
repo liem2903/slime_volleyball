@@ -1,4 +1,6 @@
 import expectCookies from "supertest/lib/cookies";
+import request from "supertest";
+import { app } from "../../../setup/app";
 import { pool } from "../../../setup/data"
 import { generateSHA256 } from "../../../utility/helper";
 import { SessionRequest, PlayerPosition } from "../../../utility/types";
@@ -183,4 +185,23 @@ export async function addAdminSessionWithHash(sessionRequest: SessionRequest, ha
 
 export async function setTeamCapacity(teamId: String, capacity: number) {
     await pool.query('UPDATE teams SET capacity = $1 WHERE id = $2', [capacity, teamId]);
+}
+
+export async function setupSessionInTeamsState(sessionRequest: SessionRequest, capacities: number[]) {
+    const { id, hash } = await addAdminSession(sessionRequest);
+    await setSessionState(id, "completed");
+
+    const teamsInput = capacities.map((capacity, i) => ({ name: `Team ${String.fromCharCode(65 + i)}`, capacity }));
+    const moveRes = await request(app).patch(`/api/admin/${id}/${hash}/moveToTeams`).send({ teams: teamsInput });
+    if (moveRes.status !== 200) {
+        throw new Error(`setupSessionInTeamsState: moveToTeams failed (${moveRes.status}): ${JSON.stringify(moveRes.body)}`);
+    }
+
+    return { id, hash, teams: await getTeams(id) };
+}
+
+export async function addConfirmedPlayer(sessionId: String, email: string): Promise<playerReturn> {
+    const { id, hash } = await addPaymentPendingPlayer(sessionId, crypto.randomUUID(), email);
+    await markPlayerPaid(id);
+    return { id, hash };
 }
