@@ -4,11 +4,15 @@ import axios from 'axios'
 import { playClickSound } from '../lib/sound'
 import PersonRow from '../components/PersonRow'
 import StatusBadge from '../components/StatusBadge'
+import PositionBadge from '../components/PositionBadge'
 import SwapToWaitlistPopup from '../components/SwapToWaitlistPopup'
 import ChangeCapacityPopup from '../components/ChangeCapacityPopup'
 import TriggerTeamsModePopup from '../components/TriggerTeamsModePopup'
+import TeamsBoard from '../components/TeamsBoard'
+import AssignTeamPopup from '../components/AssignTeamPopup'
+import AssignPositionPopup from '../components/AssignPositionPopup'
 import { convertDateToAbbreviation, convertTimeToMeredian, formatCentsToDollars } from '../helpers/sessionHelpers'
-import type { Player, WaitList, SessionResult } from '../types'
+import type { Player, WaitList, SessionResult, Team, PlayerPosition } from '../types'
 
 function AdminPage() {
   const { sessionId, adminId } = useParams<string>()
@@ -33,6 +37,23 @@ function AdminPage() {
   const [showTeamsPopup, setShowTeamsPopup] = useState(false)
   const [teamsError, setTeamsError] = useState<string | null>(null)
 
+  const [teams, setTeams] = useState<Team[]>([])
+  const [assignTeamTarget, setAssignTeamTarget] = useState<{
+    id: string
+    name: string
+    currentTeamId: string | null
+  } | null>(null)
+  const [assignTeamError, setAssignTeamError] = useState<string | null>(null)
+
+  const [assignPositionTarget, setAssignPositionTarget] = useState<{
+    id: string
+    name: string
+    currentPosition: PlayerPosition | null
+    preferredPrimary?: PlayerPosition | null
+    preferredSecondary?: PlayerPosition | null
+  } | null>(null)
+  const [assignPositionError, setAssignPositionError] = useState<string | null>(null)
+
   const fetchSessionData = async (sessionId: string | undefined) => {
     const sessionInfo: SessionResult = (await axios.get(`/api/session/${sessionId}`)).data.data
 
@@ -55,10 +76,16 @@ function AdminPage() {
     setWaitlist(waitList)
   }
 
+  const fetchTeams = async (sessionId: string | undefined) => {
+    const teams: Team[] = (await axios.get(`/api/teams/${sessionId}`)).data.data
+    setTeams(teams)
+  }
+
   useEffect(() => {
     fetchSessionData(sessionId)
     fetchPlayers(sessionId)
     fetchWaitlist(sessionId)
+    fetchTeams(sessionId)
   }, [sessionId])
 
   const handleKick = async (playerId: string) => {
@@ -67,7 +94,7 @@ function AdminPage() {
 
     try {
       await axios.delete(`/api/admin/${sessionId}/${adminId}/${playerId}/deletePlayer`);
-      await Promise.all([fetchPlayers(sessionId), fetchWaitlist(sessionId)]);
+      await Promise.all([fetchPlayers(sessionId), fetchWaitlist(sessionId), fetchTeams(sessionId)]);
     } catch {
       setKickError('Something went wrong removing that player. Please try again.')
     }
@@ -148,16 +175,53 @@ function AdminPage() {
   const isTeams = sessionInformation?.state === 'teams'
   const isOver = isCompleted || isCancelled
   const hasConfirmedPlayer = players.some((player) => player.state === 'confirmed')
+  const assignedPlayerIds = new Set(teams.flatMap((team) => team.players.map((player) => player.id)))
+  const unassignedConfirmedPlayers = players.filter(
+    (player) => player.state === 'confirmed' && !assignedPlayerIds.has(player.id),
+  )
 
-  const handleMoveToTeams = async (teams: { name: string; color?: string }[]) => {
+  const handleMoveToTeams = async (teams: { name: string; color?: string; capacity: number }[]) => {
     setTeamsError(null)
 
     try {
       await axios.patch(`/api/admin/${sessionId}/${adminId}/moveToTeams`, { teams })
-      await Promise.all([fetchSessionData(sessionId), fetchPlayers(sessionId), fetchWaitlist(sessionId)])
+      await Promise.all([
+        fetchSessionData(sessionId),
+        fetchPlayers(sessionId),
+        fetchWaitlist(sessionId),
+        fetchTeams(sessionId),
+      ])
       setShowTeamsPopup(false)
     } catch {
       setTeamsError('Something went wrong starting teams mode. Please try again.')
+    }
+  }
+
+  const handleAssignTeam = async (teamId: string) => {
+    if (!assignTeamTarget) return
+
+    setAssignTeamError(null)
+
+    try {
+      await axios.patch(`/api/admin/${sessionId}/${adminId}/${assignTeamTarget.id}/assignTeam`, { team_id: teamId })
+      await Promise.all([fetchTeams(sessionId), fetchPlayers(sessionId)])
+      setAssignTeamTarget(null)
+    } catch {
+      setAssignTeamError('Something went wrong assigning that player to a team. Please try again.')
+    }
+  }
+
+  const handleAssignPosition = async (position: PlayerPosition | null) => {
+    if (!assignPositionTarget) return
+
+    setAssignPositionError(null)
+
+    try {
+      await axios.patch(`/api/admin/${sessionId}/${adminId}/${assignPositionTarget.id}/assignPosition`, { position })
+      await Promise.all([fetchTeams(sessionId), fetchPlayers(sessionId)])
+      setAssignPositionTarget(null)
+    } catch {
+      setAssignPositionError("Something went wrong setting that player's position. Please try again.")
     }
   }
 
@@ -279,8 +343,93 @@ function AdminPage() {
           )}
         </>
       ) : isTeams ? (
-        <div className="mt-16 w-full max-w-md rounded-xl bg-emerald-50 px-5 py-3 text-center">
-          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Teams assigned</p>
+        <div className="mt-16 w-full max-w-3xl">
+          <h2 className="mb-3 text-xs font-medium uppercase tracking-wide text-neutral-400">Teams</h2>
+          <TeamsBoard
+            teams={teams}
+            renderPlayerActions={(player, team) => (
+              <>
+                <button
+                  onClick={() => {
+                    playClickSound()
+                    setAssignPositionError(null)
+                    const source = players.find((p) => p.id === player.id)
+                    setAssignPositionTarget({
+                      id: player.id,
+                      name: player.name,
+                      currentPosition: player.assigned_position,
+                      preferredPrimary: source?.primary_position,
+                      preferredSecondary: source?.secondary_position,
+                    })
+                  }}
+                  className="shrink-0 cursor-pointer rounded-full px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-400 transition-colors duration-150 hover:bg-emerald-100 hover:text-emerald-600"
+                >
+                  Position
+                </button>
+                <button
+                  onClick={() => {
+                    playClickSound()
+                    setAssignTeamError(null)
+                    setAssignTeamTarget({ id: player.id, name: player.name, currentTeamId: team.id })
+                  }}
+                  className="shrink-0 cursor-pointer rounded-full px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-400 transition-colors duration-150 hover:bg-amber-100 hover:text-amber-600"
+                >
+                  Team
+                </button>
+              </>
+            )}
+          />
+
+          {unassignedConfirmedPlayers.length > 0 && (
+            <div className="mt-6">
+              <h3 className="mb-3 text-xs font-medium uppercase tracking-wide text-neutral-400">
+                Unassigned (confirmed)
+              </h3>
+              <div className="space-y-2">
+                {unassignedConfirmedPlayers.map((player) => (
+                  <div
+                    key={player.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-white px-4 py-2"
+                  >
+                    <p className="flex items-center gap-2 text-sm font-medium text-neutral-700">
+                      {player.name}
+                      {player.assigned_position && (
+                        <PositionBadge position={player.assigned_position} emphasis="assigned" />
+                      )}
+                    </p>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        onClick={() => {
+                          playClickSound()
+                          setAssignPositionError(null)
+                          setAssignPositionTarget({
+                            id: player.id,
+                            name: player.name,
+                            currentPosition: player.assigned_position ?? null,
+                            preferredPrimary: player.primary_position,
+                            preferredSecondary: player.secondary_position,
+                          })
+                        }}
+                        className="shrink-0 cursor-pointer rounded-full px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-400 transition-colors duration-150 hover:bg-emerald-100 hover:text-emerald-600"
+                      >
+                        Position
+                      </button>
+                      <button
+                        onClick={() => {
+                          playClickSound()
+                          setAssignTeamError(null)
+                          setAssignTeamTarget({ id: player.id, name: player.name, currentTeamId: null })
+                        }}
+                        className="shrink-0 cursor-pointer rounded-full px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-400 transition-colors duration-150 hover:bg-amber-100 hover:text-amber-600"
+                      >
+                        Team
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       ) : isLocked ? (
         hasConfirmedPlayer ? (
@@ -338,6 +487,29 @@ function AdminPage() {
           error={teamsError}
           onClose={() => setShowTeamsPopup(false)}
           onSubmit={handleMoveToTeams}
+        />
+      )}
+
+      {assignTeamTarget && (
+        <AssignTeamPopup
+          playerName={assignTeamTarget.name}
+          teams={teams}
+          currentTeamId={assignTeamTarget.currentTeamId}
+          error={assignTeamError}
+          onClose={() => setAssignTeamTarget(null)}
+          onSelect={handleAssignTeam}
+        />
+      )}
+
+      {assignPositionTarget && (
+        <AssignPositionPopup
+          playerName={assignPositionTarget.name}
+          currentPosition={assignPositionTarget.currentPosition}
+          preferredPrimary={assignPositionTarget.preferredPrimary}
+          preferredSecondary={assignPositionTarget.preferredSecondary}
+          error={assignPositionError}
+          onClose={() => setAssignPositionTarget(null)}
+          onSubmit={handleAssignPosition}
         />
       )}
     </div>

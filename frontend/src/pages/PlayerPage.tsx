@@ -5,8 +5,9 @@ import { playClickSound } from '../lib/sound'
 import PersonRow from '../components/PersonRow'
 import StatusBadge from '../components/StatusBadge'
 import SetPositionPopup from '../components/SetPositionPopup'
+import TeamsBoard from '../components/TeamsBoard'
 import { convertDateToAbbreviation, convertTimeToMeredian, formatCentsToDollars } from '../helpers/sessionHelpers'
-import type { Player, WaitList, SessionResult, PlayerPosition } from '../types'
+import type { Player, WaitList, SessionResult, PlayerPosition, Team } from '../types'
 
 function PlayerPage() {
   const { userToken, sessionId } = useParams<string>()
@@ -14,6 +15,7 @@ function PlayerPage() {
   const [sessionInformation, setSessionInformation] = useState<SessionResult>()
   const [players, setPlayers] = useState<Player[]>([])
   const [waitlist, setWaitlist] = useState<WaitList[]>([])
+  const [teams, setTeams] = useState<Team[]>([])
   const [ myPlayerId, setMyPlayerId ] = useState<String>("");
 
   const [isLeaving, setIsLeaving] = useState(false)
@@ -46,9 +48,14 @@ function PlayerPage() {
     setWaitlist(waitList)
   }
 
-  const fetchMyId = async () => {    
+  const fetchMyId = async () => {
     const myPlayerId: String = (await axios.get(`/api/players/token/${userToken}`)).data.data;
     setMyPlayerId(myPlayerId);
+  }
+
+  const fetchTeams = async (sessionId: string | undefined) => {
+    const teams: Team[] = (await axios.get(`/api/teams/${sessionId}`)).data.data
+    setTeams(teams)
   }
 
   useEffect(() => {
@@ -56,6 +63,7 @@ function PlayerPage() {
     fetchPlayers(sessionId);
     fetchWaitlist(sessionId);
     fetchMyId();
+    fetchTeams(sessionId);
   }, [sessionId])
 
   const handleLeaveSession = async () => {
@@ -140,8 +148,9 @@ function PlayerPage() {
       )}
 
       {isTeams && (
-        <div className="mt-6 w-full max-w-md rounded-xl bg-emerald-50 px-5 py-3 text-center">
-          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Teams assigned</p>
+        <div className="mt-6 w-full max-w-3xl">
+          <h2 className="mb-3 text-xs font-medium uppercase tracking-wide text-neutral-400">Teams</h2>
+          <TeamsBoard teams={teams} highlightPlayerId={myPlayerId ? myPlayerId.toString() : undefined} />
         </div>
       )}
 

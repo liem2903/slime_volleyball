@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { playClickSound } from '../lib/sound'
 
-type TeamRow = { name: string; color: string }
+type TeamRow = { name: string; color: string; capacity: string }
 
 function TriggerTeamsModePopup({
   error,
@@ -10,11 +10,11 @@ function TriggerTeamsModePopup({
 }: {
   error: string | null
   onClose: () => void
-  onSubmit: (teams: { name: string; color?: string }[]) => void
+  onSubmit: (teams: { name: string; color?: string; capacity: number }[]) => void
 }) {
   const [rows, setRows] = useState<TeamRow[]>([
-    { name: '', color: '' },
-    { name: '', color: '' },
+    { name: '', color: '', capacity: '' },
+    { name: '', color: '', capacity: '' },
   ])
   const [validationError, setValidationError] = useState('')
 
@@ -23,7 +23,7 @@ function TriggerTeamsModePopup({
   }
 
   const addRow = () => {
-    setRows((prev) => [...prev, { name: '', color: '' }])
+    setRows((prev) => [...prev, { name: '', color: '', capacity: '' }])
   }
 
   const removeRow = (index: number) => {
@@ -32,7 +32,7 @@ function TriggerTeamsModePopup({
 
   const handleSubmit = () => {
     const teams = rows
-      .map((row) => ({ name: row.name.trim(), color: row.color.trim() }))
+      .map((row) => ({ name: row.name.trim(), color: row.color.trim(), capacity: row.capacity.trim() }))
       .filter((row) => row.name !== '')
 
     if (teams.length < 2) {
@@ -40,9 +40,21 @@ function TriggerTeamsModePopup({
       return
     }
 
+    const parsedTeams = teams.map((team) => ({ ...team, parsedCapacity: Number(team.capacity) }))
+    const hasInvalidCapacity = parsedTeams.some(
+      (team) => team.capacity === '' || !Number.isInteger(team.parsedCapacity) || team.parsedCapacity <= 0,
+    )
+
+    if (hasInvalidCapacity) {
+      setValidationError('Enter a valid capacity for every team.')
+      return
+    }
+
     setValidationError('')
     playClickSound()
-    onSubmit(teams.map((team) => ({ name: team.name, color: team.color || undefined })))
+    onSubmit(
+      parsedTeams.map((team) => ({ name: team.name, color: team.color || undefined, capacity: team.parsedCapacity })),
+    )
   }
 
   return (
@@ -83,6 +95,14 @@ function TriggerTeamsModePopup({
                   value={row.color}
                   onChange={(e) => updateRow(index, 'color', e.target.value)}
                   placeholder="Color (optional)"
+                  className="w-full rounded-xl border border-neutral-200 px-4 py-2 text-sm text-neutral-700 outline-none focus:border-emerald-300 focus:ring-2 focus:ring-emerald-200"
+                />
+                <input
+                  type="number"
+                  min="1"
+                  value={row.capacity}
+                  onChange={(e) => updateRow(index, 'capacity', e.target.value)}
+                  placeholder="Capacity"
                   className="w-full rounded-xl border border-neutral-200 px-4 py-2 text-sm text-neutral-700 outline-none focus:border-emerald-300 focus:ring-2 focus:ring-emerald-200"
                 />
               </div>

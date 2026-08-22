@@ -5,8 +5,9 @@ import PersonRow from '../components/PersonRow'
 import StatusBadge from '../components/StatusBadge'
 import JoinSessionPopup from '../components/JoinSessionPopup'
 import LinkRow from '../components/LinkRow'
+import TeamsBoard from '../components/TeamsBoard'
 import { convertDateToAbbreviation, convertTimeToMeredian } from '../helpers/sessionHelpers';
-import type { WaitList, Player, SessionResult, PlayerResponse } from '../types'
+import type { WaitList, Player, SessionResult, PlayerResponse, Team } from '../types'
 import axios from 'axios'
 
 function SessionPage() {
@@ -16,10 +17,11 @@ function SessionPage() {
   const [ sessionInformation, setSessionInformation ] = useState<SessionResult>();
   const [ players, setPlayers ] = useState<Player[]>([]);
   const [ waitlist, setWaitlist ] = useState<WaitList[]>([]);
+  const [ teams, setTeams ] = useState<Team[]>([]);
   const { sessionId } = useParams<string>();
 
   useEffect(() => {
-    const fetchSessionData = async (sessionId: string | undefined) => {            
+    const fetchSessionData = async (sessionId: string | undefined) => {
       let sessionInfo: SessionResult = (await axios.get(`/api/session/${sessionId}`)).data.data;
 
       let new_session_info: SessionResult = {...sessionInfo, date: convertDateToAbbreviation(sessionInfo.date), time_start: convertTimeToMeredian(sessionInfo.time_start), time_end: convertTimeToMeredian(sessionInfo.time_end)}
@@ -36,9 +38,15 @@ function SessionPage() {
       setWaitlist(waitList);
     }
 
+    const fetchTeams = async (sessionId: string | undefined) => {
+      const teams: Team[] = (await axios.get(`/api/teams/${sessionId}`)).data.data
+      setTeams(teams)
+    }
+
     fetchSessionData(sessionId);
     fetchPlayers(sessionId);
     fetchWaitlist(sessionId);
+    fetchTeams(sessionId);
   }, [])
 
   const isLocked = sessionInformation?.state === 'locked'
@@ -123,8 +131,9 @@ function SessionPage() {
           </p>
         </div>
       ) : isTeams ? (
-        <div className="mt-16 w-full max-w-md rounded-xl bg-emerald-50 px-5 py-3 text-center">
-          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Teams assigned</p>
+        <div className="mt-16 w-full max-w-3xl">
+          <h2 className="mb-3 text-xs font-medium uppercase tracking-wide text-neutral-400">Teams</h2>
+          <TeamsBoard teams={teams} />
         </div>
       ) : (
         <div className="mt-16 flex w-full max-w-sm flex-col items-center gap-3">

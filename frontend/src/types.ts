@@ -72,3 +72,16 @@ export type Player = {
 }
 
 export type WaitList = Player;
+
+export type TeamPlayer = {
+    id: string;
+    name: string;
+    assigned_position: PlayerPosition | null;
+}
+
+export type Team = {
+    id: string;
+    name: string;
+    color: string | null;
+    players: TeamPlayer[];
+}
