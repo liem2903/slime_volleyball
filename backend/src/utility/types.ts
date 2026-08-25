@@ -64,7 +64,7 @@ export type Team = {
 export type TeamPlayer = {
     id: string;
     name: string;
-    assigned_position: PlayerPosition | null;
+    assigned_position: TeamPosition | null;
 }
 
 export type TeamWithPlayers = {
@@ -96,9 +96,13 @@ export type Player = {
     state: 'interested' | 'waitlist' | 'payment_pending' | 'confirmed';
     primary_position: PlayerPosition | null;
     secondary_position: PlayerPosition | null;
-    assigned_position: PlayerPosition | null;
+    assigned_position: TeamPosition | null;
 }
 
 export type WaitList = Player;
 
 export type PlayerPosition = 'middle' | 'oppo' | 'outside' | 'lib';
+
+// The position a player is assigned within a team's lineup. A superset of PlayerPosition
+// (a player's own stated preference) because 'setter' is a lineup role, not a preference option.
+export type TeamPosition = PlayerPosition | 'setter';

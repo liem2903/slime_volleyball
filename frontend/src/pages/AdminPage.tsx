@@ -12,7 +12,7 @@ import TeamsBoard from '../components/TeamsBoard'
 import AssignTeamPopup from '../components/AssignTeamPopup'
 import AssignPositionPopup from '../components/AssignPositionPopup'
 import { convertDateToAbbreviation, convertTimeToMeredian, formatCentsToDollars } from '../helpers/sessionHelpers'
-import type { Player, WaitList, SessionResult, Team, PlayerPosition } from '../types'
+import type { Player, WaitList, SessionResult, Team, PlayerPosition, TeamPosition } from '../types'
 
 function AdminPage() {
   const { sessionId, adminId } = useParams<string>()
@@ -48,7 +48,7 @@ function AdminPage() {
   const [assignPositionTarget, setAssignPositionTarget] = useState<{
     id: string
     name: string
-    currentPosition: PlayerPosition | null
+    currentPosition: TeamPosition | null
     preferredPrimary?: PlayerPosition | null
     preferredSecondary?: PlayerPosition | null
   } | null>(null)
@@ -211,7 +211,7 @@ function AdminPage() {
     }
   }
 
-  const handleAssignPosition = async (position: PlayerPosition | null) => {
+  const handleAssignPosition = async (position: TeamPosition | null) => {
     if (!assignPositionTarget) return
 
     setAssignPositionError(null)

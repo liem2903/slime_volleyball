@@ -38,15 +38,19 @@ function TeamsBoard({
                       : 'border-neutral-100 bg-neutral-50'
                   }`}
                 >
-                  <p className="flex items-center gap-2 text-sm font-medium text-neutral-700">
-                    {player.name}
-                    {player.id === highlightPlayerId && (
-                      <span className="text-xs font-semibold uppercase tracking-wide text-emerald-500">You</span>
-                    )}
+                  <div>
+                    <p className="flex items-center gap-2 text-sm font-medium text-neutral-700">
+                      {player.name}
+                      {player.id === highlightPlayerId && (
+                        <span className="text-xs font-semibold uppercase tracking-wide text-emerald-500">You</span>
+                      )}
+                    </p>
                     {player.assigned_position && (
-                      <PositionBadge position={player.assigned_position} emphasis="assigned" />
+                      <div className="mt-1">
+                        <PositionBadge position={player.assigned_position} emphasis="assigned" />
+                      </div>
                     )}
-                  </p>
+                  </div>
                   {renderPlayerActions && (
                     <div className="flex shrink-0 items-center gap-1">{renderPlayerActions(player, team)}</div>
                   )}

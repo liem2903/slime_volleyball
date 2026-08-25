@@ -1,6 +1,6 @@
-import type { PlayerPosition } from '../types'
+import type { TeamPosition } from '../types'
 
-const POSITION_META: Record<PlayerPosition, { label: string; name: string; solid: string; outline: string; assigned: string }> = {
+const POSITION_META: Record<TeamPosition, { label: string; name: string; solid: string; outline: string; assigned: string }> = {
   middle: {
     label: 'MID',
     name: 'Middle',
@@ -29,6 +29,13 @@ const POSITION_META: Record<PlayerPosition, { label: string; name: string; solid
     outline: 'border border-teal-200 bg-white text-teal-600',
     assigned: 'bg-emerald-600 text-white',
   },
+  setter: {
+    label: 'SET',
+    name: 'Setter',
+    solid: 'bg-amber-100 text-amber-700',
+    outline: 'border border-amber-200 bg-white text-amber-600',
+    assigned: 'bg-emerald-600 text-white',
+  },
 }
 
 const EMPHASIS_LABEL: Record<'primary' | 'secondary' | 'assigned', string> = {
@@ -41,7 +48,7 @@ function PositionBadge({
   position,
   emphasis,
 }: {
-  position: PlayerPosition
+  position: TeamPosition
   emphasis: 'primary' | 'secondary' | 'assigned'
 }) {
   const meta = POSITION_META[position]

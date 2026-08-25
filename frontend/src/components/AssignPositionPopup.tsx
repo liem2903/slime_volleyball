@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { playClickSound } from '../lib/sound'
-import type { PlayerPosition } from '../types'
+import type { PlayerPosition, TeamPosition } from '../types'
 
-const POSITION_OPTIONS: { value: PlayerPosition; label: string }[] = [
+const POSITION_OPTIONS: { value: TeamPosition; label: string }[] = [
   { value: 'middle', label: 'Middle' },
   { value: 'oppo', label: 'Opposite' },
   { value: 'outside', label: 'Outside' },
   { value: 'lib', label: 'Libero' },
+  { value: 'setter', label: 'Setter' },
 ]
 
 const POSITION_LABEL: Record<PlayerPosition, string> = {
@@ -26,14 +27,14 @@ function AssignPositionPopup({
   onSubmit,
 }: {
   playerName: string
-  currentPosition: PlayerPosition | null
+  currentPosition: TeamPosition | null
   preferredPrimary?: PlayerPosition | null
   preferredSecondary?: PlayerPosition | null
   error: string | null
   onClose: () => void
-  onSubmit: (position: PlayerPosition | null) => void
+  onSubmit: (position: TeamPosition | null) => void
 }) {
-  const [position, setPosition] = useState<PlayerPosition | ''>(currentPosition ?? '')
+  const [position, setPosition] = useState<TeamPosition | ''>(currentPosition ?? '')
 
   const handleSubmit = () => {
     playClickSound()
@@ -74,7 +75,7 @@ function AssignPositionPopup({
           </label>
           <select
             value={position}
-            onChange={(e) => setPosition(e.target.value as PlayerPosition | '')}
+            onChange={(e) => setPosition(e.target.value as TeamPosition | '')}
             className="mt-1 w-full rounded-xl border border-neutral-200 px-4 py-2 text-neutral-700 outline-none focus:border-emerald-300 focus:ring-2 focus:ring-emerald-200"
           >
             <option value="">No position</option>

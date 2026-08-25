@@ -1,5 +1,5 @@
-import { lockSessionRepository, kickPlayerRepository, swapStatesRepository, confirmPlayerRepository, unlockSessionRepository, changeCapacityRepository, moveToTeamsRepository, assignTeamRepository } from '../data/adminRepository';
-import { TeamInput } from '../utility/types';
+import { lockSessionRepository, kickPlayerRepository, swapStatesRepository, confirmPlayerRepository, unlockSessionRepository, changeCapacityRepository, moveToTeamsRepository, assignTeamRepository, assignPositionRepository } from '../data/adminRepository';
+import { TeamInput, TeamPosition } from '../utility/types';
 import crypto from 'crypto';
 
 export async function lockSessionBusiness(state: string, sessionId: string) {
@@ -39,4 +39,8 @@ export async function moveToTeamsBusiness(teams: TeamInput[], sessionId: string)
 
 export async function assignTeamBusiness(playerId: string, teamId: string, sessionId: string) {
     await assignTeamRepository(playerId, teamId, sessionId);
+}
+
+export async function assignPositionBusiness(playerId: string, position: TeamPosition | null, sessionId: string) {
+    await assignPositionRepository(playerId, position, sessionId);
 }

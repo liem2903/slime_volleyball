@@ -3,7 +3,7 @@ import request from "supertest";
 import { app } from "../../../setup/app";
 import { pool } from "../../../setup/data"
 import { generateSHA256 } from "../../../utility/helper";
-import { SessionRequest, PlayerPosition } from "../../../utility/types";
+import { SessionRequest, PlayerPosition, TeamPosition } from "../../../utility/types";
 
 type playerReturn = {
     id: String,
@@ -171,7 +171,7 @@ export async function setPlayerTeamId(playerId: String, teamId: String | null) {
     await pool.query('UPDATE attendances SET team_id = $1 WHERE id = $2', [teamId, playerId]);
 }
 
-export async function setPlayerAssignedPosition(playerId: String, position: PlayerPosition | null) {
+export async function setPlayerAssignedPosition(playerId: String, position: TeamPosition | null) {
     await pool.query('UPDATE attendances SET assigned_position = $1 WHERE id = $2', [position, playerId]);
 }
 
@@ -187,17 +187,23 @@ export async function setTeamCapacity(teamId: String, capacity: number) {
     await pool.query('UPDATE teams SET capacity = $1 WHERE id = $2', [capacity, teamId]);
 }
 
+export async function moveSessionToTeams(id: String, hash: string, capacities: number[]) {
+    const teamsInput = capacities.map((capacity, i) => ({ name: `Team ${String.fromCharCode(65 + i)}`, capacity }));
+    const moveRes = await request(app).patch(`/api/admin/${id}/${hash}/moveToTeams`).send({ teams: teamsInput });
+    if (moveRes.status !== 200) {
+        throw new Error(`moveSessionToTeams: moveToTeams failed (${moveRes.status}): ${JSON.stringify(moveRes.body)}`);
+    }
+
+    return await getTeams(id);
+}
+
 export async function setupSessionInTeamsState(sessionRequest: SessionRequest, capacities: number[]) {
     const { id, hash } = await addAdminSession(sessionRequest);
     await setSessionState(id, "completed");
 
-    const teamsInput = capacities.map((capacity, i) => ({ name: `Team ${String.fromCharCode(65 + i)}`, capacity }));
-    const moveRes = await request(app).patch(`/api/admin/${id}/${hash}/moveToTeams`).send({ teams: teamsInput });
-    if (moveRes.status !== 200) {
-        throw new Error(`setupSessionInTeamsState: moveToTeams failed (${moveRes.status}): ${JSON.stringify(moveRes.body)}`);
-    }
+    const teams = await moveSessionToTeams(id, hash, capacities);
 
-    return { id, hash, teams: await getTeams(id) };
+    return { id, hash, teams };
 }
 
 export async function addConfirmedPlayer(sessionId: String, email: string): Promise<playerReturn> {

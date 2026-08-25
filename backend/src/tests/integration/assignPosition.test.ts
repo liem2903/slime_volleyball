@@ -2,7 +2,7 @@ import { expect, test, describe, beforeEach, afterEach } from "@jest/globals";
 import request from "supertest";
 
 import { app } from "../../setup/app";
-import { SessionRequest, PlayerPosition } from "../../utility/types";
+import { SessionRequest, TeamPosition } from "../../utility/types";
 import {
     addAdminSession,
     addPaymentPendingPlayer,
@@ -14,14 +14,16 @@ import {
     getPlayerTeamId,
     getPlayerPositions,
     getTeams,
+    getSessionState,
     deleteTeams,
     deletePlayer,
     deleteSession,
     setupSessionInTeamsState,
+    moveSessionToTeams,
     addConfirmedPlayer,
 } from "./helpers/session.testHelper";
 
-// FEAT-006: PATCH /api/admin/:sessionId/:adminId/:playerId/assignPosition, body { position: 'middle'|'oppo'|'outside'|'lib'|null }.
+// FEAT-006: PATCH /api/admin/:sessionId/:adminId/:playerId/assignPosition, body { position: 'middle'|'oppo'|'outside'|'lib'|'setter'|null }.
 // Written against FEAT/[FEAT-006].md ahead of the implementation (TDD) - expected to fail/404
 // until the route/controller/business/repository layers exist.
 //
@@ -49,11 +51,11 @@ const mockSession: SessionRequest = {
     host_is_player: true,
 };
 
-const POSITIONS: readonly PlayerPosition[] = ["middle", "oppo", "outside", "lib"];
+const POSITIONS: readonly TeamPosition[] = ["middle", "oppo", "outside", "lib", "setter"];
 const NON_CONFIRMED_STATES = ["waitlist", "interested", "payment_pending", "cancelled", "payment_cancelled"] as const;
 const NON_TEAMS_STATES = ["unlocked", "locked", "completed", "cancelled"] as const;
 
-function assignPosition(sessionId: String, adminHash: string, playerId: String, position: PlayerPosition | null) {
+function assignPosition(sessionId: String, adminHash: string, playerId: String, position: TeamPosition | null) {
     return request(app).patch(`/api/admin/${sessionId}/${adminHash}/${playerId}/assignPosition`).send({ position });
 }
 
@@ -115,17 +117,19 @@ describe("assignPosition - happy path", () => {
         expect(await getPlayerAssignedPosition(playerId)).toBe("middle");
     });
 
-    test("admin's assignment is authoritative and leaves the player's own stated preference untouched", async () => {
-        const prefRes = await request(app)
-            .patch(`/api/players/positions/${id}/${hash}`)
-            .send({ primary_position: "middle", secondary_position: "oppo" });
-        expect(prefRes.status).toBe(200);
+    test("does not change session state or another player's assigned position", async () => {
+        const { id: otherPlayerId } = await addConfirmedPlayer(id, `assignposition-hp-sideeffect-${crypto.randomUUID()}@gmail.com`);
+        await setPlayerAssignedPosition(otherPlayerId, "outside");
 
-        const res = await assignPosition(id, hash, playerId, "lib");
+        try {
+            const res = await assignPosition(id, hash, playerId, "middle");
 
-        expect(res.status).toBe(200);
-        expect(await getPlayerAssignedPosition(playerId)).toBe("lib");
-        expect(await getPlayerPositions(playerId)).toEqual({ primary_position: "middle", secondary_position: "oppo" });
+            expect(res.status).toBe(200);
+            expect(await getSessionState(id)).toBe("teams");
+            expect(await getPlayerAssignedPosition(otherPlayerId)).toBe("outside");
+        } finally {
+            await deletePlayer(otherPlayerId, id);
+        }
     });
 
     test("two players on the same team may be assigned the same position", async () => {
@@ -145,6 +149,38 @@ describe("assignPosition - happy path", () => {
             expect(await getPlayerAssignedPosition(otherPlayerId)).toBe("middle");
         } finally {
             await deletePlayer(otherPlayerId, id);
+        }
+    });
+});
+
+describe("assignPosition - interaction with a player's own preference (FEAT-002)", () => {
+    test("admin's assignment is authoritative and leaves the player's own stated preference untouched", async () => {
+        const { id, hash: adminHash } = await addAdminSession(mockSession);
+        const { id: playerId, hash: playerHash } = await addConfirmedPlayer(
+            id,
+            `assignposition-pref-${crypto.randomUUID()}@gmail.com`,
+        );
+
+        try {
+            // Preferences are only settable before the session reaches 'teams' (FEAT-002),
+            // so this has to be recorded before moving the session into that state.
+            const prefRes = await request(app)
+                .patch(`/api/players/positions/${id}/${playerHash}`)
+                .send({ primary_position: "middle", secondary_position: "oppo" });
+            expect(prefRes.status).toBe(200);
+
+            await setSessionState(id, "completed");
+            await moveSessionToTeams(id, adminHash, [10, 10]);
+
+            const res = await assignPosition(id, adminHash, playerId, "lib");
+
+            expect(res.status).toBe(200);
+            expect(await getPlayerAssignedPosition(playerId)).toBe("lib");
+            expect(await getPlayerPositions(playerId)).toEqual({ primary_position: "middle", secondary_position: "oppo" });
+        } finally {
+            await deletePlayer(playerId, id);
+            await deleteTeams(id);
+            await deleteSession(id);
         }
     });
 });
@@ -173,7 +209,7 @@ describe("assignPosition - edge cases", () => {
     });
 
     test("back-to-back calls always leave the last write in place", async () => {
-        for (const position of ["middle", "oppo", "outside", "lib", null] as const) {
+        for (const position of ["middle", "oppo", "outside", "lib", "setter", null] as const) {
             const res = await assignPosition(id, hash, playerId, position);
             expect(res.status).toBe(200);
         }
@@ -325,7 +361,7 @@ describe("assignPosition - request validation", () => {
     });
 
     test("rejects a position value outside the enum", async () => {
-        const res = await request(app).patch(`/api/admin/${id}/${hash}/${playerId}/assignPosition`).send({ position: "setter" });
+        const res = await request(app).patch(`/api/admin/${id}/${hash}/${playerId}/assignPosition`).send({ position: "setterr" });
 
         expect(res.status).toBe(400);
         expect(res.body).toHaveProperty("errors");

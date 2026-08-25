@@ -2,6 +2,7 @@ import { pool } from "../setup/data";
 import { BadRequestError, InvalidParametersError, NotFoundError } from "../errorHandling/error"
 import { DatabaseError } from "pg";
 import ErrorParse from '../errorHandling/DataBaseErrorParser';
+import { TeamPosition } from "../utility/types";
 
 export async function lockSessionRepository(state: string, sessionId: string) {
     const client = await pool.connect();
@@ -252,6 +253,34 @@ export async function assignTeamRepository(playerId: string, teamId: string, ses
 
             await client.query('UPDATE attendances SET team_id = $1, assigned_position = NULL WHERE id = $2', [teamId, playerId]);
         }
+
+        await client.query('COMMIT');
+    } catch (err) {
+        await client.query('ROLLBACK');
+        if (err instanceof DatabaseError) ErrorParse(err);
+        else throw err;
+    } finally {
+        client.release();
+    }
+}
+
+export async function assignPositionRepository(playerId: string, position: TeamPosition | null, sessionId: string) {
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        const { rows: session_data } = await client.query('SELECT state FROM sessions WHERE id = $1 FOR UPDATE', [sessionId]);
+
+        if (session_data.length === 0) throw new NotFoundError();
+        if (session_data[0].state != "teams") throw new BadRequestError("Session state is not teams", "WRONG STATE");
+
+        const { rows: player_data } = await client.query('SELECT state FROM attendances WHERE id = $1 AND session_id = $2 FOR UPDATE', [playerId, sessionId]);
+
+        if (player_data.length === 0) throw new BadRequestError("Player not found in this session", "INVALID PLAYER");
+        if (player_data[0].state != "confirmed") throw new BadRequestError("Player is not confirmed", "INVALID PLAYER STATE");
+
+        await client.query('UPDATE attendances SET assigned_position = $1 WHERE id = $2', [position, playerId]);
 
         await client.query('COMMIT');
     } catch (err) {

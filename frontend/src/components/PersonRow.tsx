@@ -1,6 +1,6 @@
 import StatusBadge from './StatusBadge'
 import PositionBadge from './PositionBadge'
-import type { PlayerPosition } from '../types'
+import type { PlayerPosition, TeamPosition } from '../types'
 
 function PersonRow({
   name,
@@ -18,7 +18,7 @@ function PersonRow({
   state?: 'interested' | 'waitlist' | 'payment_pending' | 'confirmed'
   primaryPosition?: PlayerPosition | null
   secondaryPosition?: PlayerPosition | null
-  assignedPosition?: PlayerPosition | null
+  assignedPosition?: TeamPosition | null
   onRemove?: () => void
   onPromote?: () => void
   onConfirmPayment?: () => void
