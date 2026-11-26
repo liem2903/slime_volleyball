@@ -32,13 +32,19 @@ export function error_handler(err: Error,  req: Request, res: Response, next: Ne
 }
 
 export async function check_is_admin(req: Request, res: Response, next: NextFunction) {
-    const { sessionId, adminId } = req.params;
-    const decodedAdminId = generateSHA256(adminId);
+    // Express 4 does not catch rejections from async middleware: without this try/catch a DB
+    // error here leaves the request hanging and surfaces as an unhandled rejection.
+    try {
+        const { sessionId, adminId } = req.params;
+        const decodedAdminId = generateSHA256(adminId);
 
-    if (!(await checkIsAdmin(sessionId, decodedAdminId))) {
-        return next(new UnauthorisedRequest());
+        if (!(await checkIsAdmin(sessionId, decodedAdminId))) {
+            return next(new UnauthorisedRequest());
+        }
+
+        req.params = {sessionId};
+        next();
+    } catch (err) {
+        next(err);
     }
-
-    req.params = {sessionId};
-    next();
 }

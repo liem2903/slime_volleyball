@@ -2,7 +2,11 @@ import { Player, PlayerPosition, WaitList } from "../utility/types";
 import  { pool } from "../setup/data";
 import { DatabaseError } from "pg";
 import ErrorParse from '../errorHandling/DataBaseErrorParser';
-import { BadRequestError, ConflictError, NotFoundError } from "../errorHandling/error";
+import { BadRequestError, ConflictError, InvalidParametersError, NotFoundError } from "../errorHandling/error";
+import { SLOT_HOLDING_STATES, releaseSlot } from "./attendanceSlots";
+
+// Session states in which players may still join or leave.
+const JOINABLE_STATES: readonly string[] = ["unlocked", "locked"];
 
 export async function getPlayerRepository(session_id: string) {
     try {
@@ -52,12 +56,17 @@ export async function getWaitlistRepository(session_id: string) {
 export async function createPlayerRepository(session_id: string, name: string, email: string, joined_at: string, user_token_hash: string, player_id: string) {
     const client = await pool.connect();
     
-    try {         
-        client.query('BEGIN');
+    try {
+        await client.query('BEGIN');
 
         let attendance_state: string;
 
         const { rows: currentSession } = await client.query('SELECT state FROM sessions WHERE id = $1 FOR UPDATE', [session_id]);
+
+        if (currentSession.length === 0) throw new NotFoundError();
+        // Joining is only possible before payments are settled: unlocked (take a slot if free) or
+        // locked (always waitlisted). completed / teams / cancelled sessions are closed.
+        if (!JOINABLE_STATES.includes(currentSession[0].state)) throw new BadRequestError("Session is not open to new players", "WRONG STATE");
 
         if (currentSession[0].state == "locked") {
             attendance_state = "waitlist";
@@ -67,7 +76,7 @@ export async function createPlayerRepository(session_id: string, name: string, e
         }
             
         await client.query(`INSERT INTO attendances (id, name, email, user_token_hash, state, session_id, joined_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`, [player_id, name, email, user_token_hash, attendance_state, session_id, joined_at]);
-        client.query('COMMIT');
+        await client.query('COMMIT');
 
         return attendance_state;
     } catch (err) {
@@ -83,29 +92,33 @@ export async function deletePlayerRepository(encryptedToken: string, sessionId: 
     const client = await pool.connect();
 
     try {
-        client.query('BEGIN');
-        // Check for player_count - and lock the session.
-        const {  rows: session  } = await client.query(`SELECT player_count, capacity, state FROM sessions WHERE id = $1 FOR UPDATE`, [sessionId]);
+        await client.query('BEGIN');
 
-        // Delete my player id.
-        await client.query(`DELETE FROM attendances WHERE user_token_hash = $1`, [encryptedToken]);
-        // Now check if I need to move waitlist and change player count.
-        if (session[0].player_count == session[0].capacity) {
-            let { rows } = await client.query(`SELECT id FROM attendances WHERE session_id = $1 AND state = $2 ORDER BY joined_at ASC LIMIT 1`, [sessionId, 'waitlist'])
-            // If there's a player in waitlist then I want to promote them.
-            if (rows.length > 0) {
-                // If the state of my current session is locked - then the one I am updating should change to payment pending.
-                const state = session[0].state == "locked" ? "payment_pending" : "interested";
-                await client.query(`UPDATE attendances SET state = $1 WHERE id = $2`, [state, rows[0].id]);
-            } else {
-                await client.query(`UPDATE sessions SET player_count = player_count - 1 WHERE id = $1`, [sessionId])
-            }
-        } else {
-            await client.query(`UPDATE sessions SET player_count = player_count - 1 WHERE id = $1`, [sessionId])
+        // Lock the session row so player_count / waitlist promotion can't race another join or leave.
+        const { rows: session } = await client.query(`SELECT player_count, capacity, state FROM sessions WHERE id = $1 FOR UPDATE`, [sessionId]);
+
+        if (session.length === 0) throw new NotFoundError();
+
+        if (!JOINABLE_STATES.includes(session[0].state)) throw new BadRequestError("Players can no longer leave this session", "WRONG STATE");
+
+        // Scope the lookup to this session: a token only identifies a player within the session in the URL.
+        const { rows: player } = await client.query(
+            `SELECT id, state FROM attendances WHERE user_token_hash = $1 AND session_id = $2 FOR UPDATE`,
+            [encryptedToken, sessionId]
+        );
+
+        if (player.length === 0) throw new InvalidParametersError();
+        if (player[0].state === "confirmed") throw new BadRequestError("A player who has paid cannot leave the session", "ALREADY PAID");
+
+        await client.query(`DELETE FROM attendances WHERE id = $1`, [player[0].id]);
+
+        // Only a player who held a slot frees one; a waitlister leaving changes nothing else.
+        if (SLOT_HOLDING_STATES.includes(player[0].state)) {
+            await releaseSlot(client, sessionId, session[0]);
         }
- 
-        client.query('COMMIT');
-    } catch (err) {        
+
+        await client.query('COMMIT');
+    } catch (err) {
         await client.query('ROLLBACK');
         if (err instanceof DatabaseError) ErrorParse(err);
         else throw err;

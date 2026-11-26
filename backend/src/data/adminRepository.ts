@@ -3,28 +3,29 @@ import { BadRequestError, InvalidParametersError, NotFoundError } from "../error
 import { DatabaseError } from "pg";
 import ErrorParse from '../errorHandling/DataBaseErrorParser';
 import { TeamPosition } from "../utility/types";
+import { SLOT_HOLDING_STATES, releaseSlot } from "./attendanceSlots";
 
 export async function lockSessionRepository(state: string, sessionId: string) {
     const client = await pool.connect();
 
     try {
-        client.query('BEGIN');
+        await client.query('BEGIN');
 
-        const { rows: broken_session } = (await client.query('SELECT * FROM sessions WHERE id = $1 AND state = $2', [sessionId, state]))
+        const { rows: session_data } = await client.query('SELECT state, cost_cents, player_count FROM sessions WHERE id = $1 FOR UPDATE', [sessionId]);
 
-        if (broken_session.length != 0) throw new BadRequestError("Session is already in the suggested changed state", "REDUNDANT CHANGE");
-        
-        const { rows: session_data } = (await client.query('SELECT cost_cents, player_count FROM sessions WHERE id = $1 FOR UPDATE', [sessionId]))
+        if (session_data.length === 0) throw new NotFoundError();
+        if (session_data[0].state === state) throw new BadRequestError("Session is already in the suggested changed state", "REDUNDANT CHANGE");
+        // This endpoint only performs unlocked -> locked. Every other transition has its own
+        // endpoint (unlockSession, confirm -> completed, moveToTeams) with its own rules.
+        if (state !== "locked") throw new BadRequestError("lockSession can only move a session to 'locked'", "INVALID TRANSITION");
+        if (session_data[0].state !== "unlocked") throw new BadRequestError("Only an unlocked session can be locked", "WRONG STATE");
+        if (session_data[0].player_count < 2) throw new BadRequestError("Not enough players to lock", "NOT ENOUGH PLAYERS");
 
-        if (session_data[0].player_count < 2) throw new BadRequestError("Not enough players to lock", "NOT ENOUGH PLAYERS"); 
+        // Price is split across every slot-holder, host included (player_count starts at 1 for a playing host).
+        const price = Math.ceil(Number(session_data[0].cost_cents) / Number(session_data[0].player_count));
 
-        await client.query('UPDATE sessions SET state = $1 WHERE id = $2', [state, sessionId]);
-
-        // I want to set the price - so I have to calculate COST_CENTS / PLAYER_COUNT
-        const price : Number = Math.ceil(((Number((session_data[0].cost_cents)) / Number(session_data[0].player_count))));
-        
-        await client.query('UPDATE sessions SET price_per_player = $1 WHERE id = $2', [price, sessionId]);
-        await client.query('UPDATE attendances SET state = $1 WHERE session_id = $2 AND state = $3', ["payment_pending", sessionId, "interested"] );
+        await client.query('UPDATE sessions SET state = $1, price_per_player = $2 WHERE id = $3', ["locked", price, sessionId]);
+        await client.query('UPDATE attendances SET state = $1 WHERE session_id = $2 AND state = $3', ["payment_pending", sessionId, "interested"]);
         await client.query('COMMIT');
     } catch (err) {
         await client.query('ROLLBACK');
@@ -43,29 +44,21 @@ export async function kickPlayerRepository(playerId: string, sessionId: string) 
         await client.query('BEGIN');
         const { rows: session_data } = await client.query('SELECT player_count, capacity, state FROM sessions WHERE id = $1 FOR UPDATE', [sessionId]);
 
-        if (session_data.length === 0 || (await client.query('SELECT * FROM attendances WHERE id = $1', [playerId])).rows.length === 0) throw new InvalidParametersError();
+        if (session_data.length === 0) throw new InvalidParametersError();
+
+        // Scope the lookup to this session: an admin may only kick players from their own session.
+        const { rows: player } = await client.query('SELECT state FROM attendances WHERE id = $1 AND session_id = $2 FOR UPDATE', [playerId, sessionId]);
+
+        if (player.length === 0) throw new InvalidParametersError();
         if (session_data[0].state != "unlocked") throw new BadRequestError("Session state is not unlocked", "WRONG STATE");
 
-        const player_count = session_data[0].player_count;
-        const capacity =  session_data[0].capacity;
+        await client.query('DELETE FROM attendances WHERE id = $1', [playerId]);
 
-        if (player_count == capacity) {
-            let { rows } = await client.query(`SELECT id FROM attendances WHERE session_id = $1 AND state = $2 ORDER BY joined_at ASC LIMIT 1`, [sessionId, 'waitlist'])
-
-            if (rows[0]) {
-                await client.query(`UPDATE attendances SET state = $1 WHERE id = $2`, ['interested', rows[0].id]);
-            } else {
-                await client.query(`UPDATE sessions SET player_count = player_count - 1 WHERE id = $1`, [sessionId])
-            }
-        } else {
-            let { rows } = await client.query('SELECT state FROM attendances WHERE id = $1', [playerId]);
-                        
-            if (rows[0].state == "interested") {
-                await client.query('UPDATE sessions SET player_count = player_count - 1 WHERE id = $1', [sessionId]);
-            }
+        // Only a player who held a slot frees one; kicking a waitlister changes nothing else.
+        if (SLOT_HOLDING_STATES.includes(player[0].state)) {
+            await releaseSlot(client, sessionId, session_data[0]);
         }
 
-        await client.query('DELETE FROM attendances WHERE id = $1', [playerId]);
         await client.query('COMMIT');
     } catch (err) {
         await client.query('ROLLBACK');
@@ -82,13 +75,18 @@ export async function swapStatesRepository(waitlistId: string, interestedId: str
 
     try {
         await client.query('BEGIN');
-         
-        const { rows: waitlistedPlayer } = await client.query(`SELECT state FROM attendances WHERE id = $1 FOR UPDATE`, [waitlistId]);
-        const { rows: interestedPlayer } = await client.query(`SELECT state FROM attendances WHERE id = $1 FOR UPDATE`, [interestedId]);
 
-        if (waitlistedPlayer[0].length === 0 || interestedPlayer[0].length === 0 || waitlistedPlayer[0].state != "waitlist" || interestedPlayer[0].state != "interested") throw new InvalidParametersError(); 
+        const { rows: session_data } = await client.query('SELECT state FROM sessions WHERE id = $1 FOR UPDATE', [sessionId]);
 
-        if (((await client.query('SELECT state FROM sessions WHERE id = $1', [sessionId])).rows[0].state) != "unlocked") throw new BadRequestError("Locked state can not swap players", "Wrong State");
+        if (session_data.length === 0) throw new InvalidParametersError();
+
+        // Both players must belong to this session: an admin may only swap players in their own session.
+        const { rows: waitlistedPlayer } = await client.query(`SELECT state FROM attendances WHERE id = $1 AND session_id = $2 FOR UPDATE`, [waitlistId, sessionId]);
+        const { rows: interestedPlayer } = await client.query(`SELECT state FROM attendances WHERE id = $1 AND session_id = $2 FOR UPDATE`, [interestedId, sessionId]);
+
+        if (waitlistedPlayer.length === 0 || interestedPlayer.length === 0 || waitlistedPlayer[0].state != "waitlist" || interestedPlayer[0].state != "interested") throw new InvalidParametersError();
+
+        if (session_data[0].state != "unlocked") throw new BadRequestError("Locked state can not swap players", "Wrong State");
 
         await client.query('UPDATE attendances SET state = $1 WHERE id = $2', ["interested", waitlistId]);
         await client.query('UPDATE attendances SET state = $1 WHERE id = $2', ["waitlist", interestedId]);
@@ -298,15 +296,37 @@ export async function unlockSessionRepository(sessionId: string) {
     try {
         await client.query('BEGIN');
 
-        const { rows: session_data } = await client.query('SELECT state FROM sessions WHERE id = $1 FOR UPDATE', [sessionId]);
+        const { rows: session_data } = await client.query('SELECT state, capacity, player_count FROM sessions WHERE id = $1 FOR UPDATE', [sessionId]);
 
         if (session_data.length === 0) throw new NotFoundError();
+        if (session_data[0].state !== "locked") throw new BadRequestError("Only a locked session can be unlocked", "WRONG STATE");
 
         const { rows: confirmedPlayers } = await client.query(`SELECT id FROM attendances WHERE session_id = $1 AND state = $2`, [sessionId, "confirmed"]);
 
         if (confirmedPlayers.length > 0) throw new BadRequestError("Cannot unlock a session with confirmed payments", "PAYMENT ALREADY CONFIRMED");
 
-        await client.query('UPDATE sessions SET state = $1, price_per_player = NULL WHERE id = $2', ["unlocked", sessionId]);
+        // Undo the lock: everyone the lock asked to pay goes back to plain 'interested'.
+        await client.query('UPDATE attendances SET state = $1 WHERE session_id = $2 AND state = $3', ["interested", sessionId, "payment_pending"]);
+
+        // Joins during the lock were waitlisted even when there was room (createPlayerRepository).
+        // An unlocked session with free slots and a waitlist is inconsistent, so fill the room
+        // oldest-first, the same way changeCapacity does.
+        const room = session_data[0].capacity - session_data[0].player_count;
+        let player_count = session_data[0].player_count;
+
+        if (room > 0) {
+            const { rows: promoted } = await client.query(
+                `UPDATE attendances SET state = 'interested'
+                 WHERE id IN (
+                    SELECT id FROM attendances WHERE session_id = $1 AND state = 'waitlist' ORDER BY joined_at ASC LIMIT $2
+                 )
+                 RETURNING id`,
+                [sessionId, room]
+            );
+            player_count += promoted.length;
+        }
+
+        await client.query('UPDATE sessions SET state = $1, price_per_player = NULL, player_count = $2 WHERE id = $3', ["unlocked", player_count, sessionId]);
 
         await client.query('COMMIT');
     } catch (err) {
