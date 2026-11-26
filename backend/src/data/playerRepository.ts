@@ -3,7 +3,7 @@ import  { pool } from "../setup/data";
 import { DatabaseError } from "pg";
 import ErrorParse from '../errorHandling/DataBaseErrorParser';
 import { BadRequestError, ConflictError, InvalidParametersError, NotFoundError } from "../errorHandling/error";
-import { SLOT_HOLDING_STATES, releaseSlot } from "./attendanceSlots";
+import { SLOT_HOLDING_STATES, releaseSlot, completeIfAllPaid } from "./attendanceSlots";
 
 // Session states in which players may still join or leave.
 const JOINABLE_STATES: readonly string[] = ["unlocked", "locked"];
@@ -115,6 +115,10 @@ export async function deletePlayerRepository(encryptedToken: string, sessionId: 
         // Only a player who held a slot frees one; a waitlister leaving changes nothing else.
         if (SLOT_HOLDING_STATES.includes(player[0].state)) {
             await releaseSlot(client, sessionId, session[0]);
+
+            // If that was the last unpaid player in a locked session (and no waitlister was
+            // promoted into the slot), everyone left has paid: the session is now complete.
+            if (session[0].state === "locked") await completeIfAllPaid(client, sessionId);
         }
 
         await client.query('COMMIT');

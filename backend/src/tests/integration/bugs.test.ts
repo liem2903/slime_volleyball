@@ -11,6 +11,7 @@ import {
     addInterestedPlayer,
     addWaitlistedPlayer,
     addConfirmedPlayer,
+    addPaymentPendingPlayer,
     doesPlayerExist,
     getPlayerState,
     getSessionState,
@@ -346,5 +347,54 @@ describe("BUG 13 - check_is_admin swallows DB errors", () => {
         } finally {
             process.off("unhandledRejection", onUnhandled);
         }
+    });
+});
+
+describe("Locked session stuck after the last unpaid player leaves", () => {
+    async function lockedSessionWithOnePaidOnePending(req: SessionRequest = baseSession) {
+        const { id } = await newAdminSession(req);
+        const paid = await addConfirmedPlayer(id, "paid@example.com");
+        const pending = await addPaymentPendingPlayer(id, crypto.randomUUID(), "pending@example.com");
+        await setSessionState(id, "locked");
+        return { id, paid, pending };
+    }
+
+    test("the last payment_pending player leaving completes the session", async () => {
+        const { id, pending } = await lockedSessionWithOnePaidOnePending();
+
+        await request(app).delete(`/api/players/delete/${id}/${pending.hash}`);
+
+        expect(await doesPlayerExist(pending.id)).toBe(false);
+        expect(await getSessionState(id)).toBe("completed");
+    });
+
+    test("a payment_pending player leaving while another still owes keeps it locked", async () => {
+        const { id, pending } = await lockedSessionWithOnePaidOnePending();
+        await addPaymentPendingPlayer(id, crypto.randomUUID(), "pending2@example.com");
+
+        await request(app).delete(`/api/players/delete/${id}/${pending.hash}`);
+
+        expect(await getSessionState(id)).toBe("locked");
+    });
+
+    test("a full session promotes a waitlister to payment_pending and stays locked", async () => {
+        // capacity 3: host + paid + pending, so the session is full.
+        const { id, pending } = await lockedSessionWithOnePaidOnePending(fullAtThree);
+        const w = await addWaitlistedPlayer(id, crypto.randomUUID(), "w@example.com");
+
+        await request(app).delete(`/api/players/delete/${id}/${pending.hash}`);
+
+        expect(await getPlayerState(w.id)).toBe("payment_pending");
+        expect(await getSessionState(id)).toBe("locked");
+    });
+
+    test("the last player leaving a locked session with no payments keeps it locked (still unlockable)", async () => {
+        const { id } = await newAdminSession();
+        const pending = await addPaymentPendingPlayer(id, crypto.randomUUID(), "pending@example.com");
+        await setSessionState(id, "locked");
+
+        await request(app).delete(`/api/players/delete/${id}/${pending.hash}`);
+
+        expect(await getSessionState(id)).toBe("locked");
     });
 });
