@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useParams } from 'react-router-dom'
 import axios from 'axios'
 import { getErrorMessage, getLoadErrorMessage } from '../lib/apiError'
 import LoadErrorScreen from '../components/LoadErrorScreen'
 import { removeLink, saveLink } from '../lib/savedLinks'
+import { useLiveRefresh } from '../lib/useLiveRefresh'
 import { playClickSound } from '../lib/sound'
 import PersonRow from '../components/PersonRow'
 import StatusBadge from '../components/StatusBadge'
@@ -29,28 +30,32 @@ function PlayerPage() {
   const [showPositionPopup, setShowPositionPopup] = useState(false)
   const [positionError, setPositionError] = useState<string | null>(null)
 
-  const fetchSessionData = async (sessionId: string | undefined) => {
-    const sessionInfo: SessionResult = (await axios.get(`/api/session/${sessionId}`)).data.data
+  // All shared session data goes through refresh(), which applies a result only if no newer
+  // refresh has started since, so a late background poll can't overwrite fresher data.
+  const refreshSeq = useRef(0)
 
-    const newSessionInfo: SessionResult = {
-      ...sessionInfo,
-      date: convertDateToAbbreviation(sessionInfo.date),
-      time_start: convertTimeToMeredian(sessionInfo.time_start),
-      time_end: convertTimeToMeredian(sessionInfo.time_end),
+  const refresh = async () => {
+    const seq = ++refreshSeq.current
+    const [sessionRes, playersRes, waitlistRes, teamsRes] = await Promise.all([
+      axios.get(`/api/session/${sessionId}`),
+      axios.get(`/api/players/${sessionId}`),
+      axios.get(`/api/players/waitlist/${sessionId}`),
+      axios.get(`/api/teams/${sessionId}`),
+    ])
+    const sessionInfo: SessionResult = sessionRes.data.data
+
+    if (seq === refreshSeq.current) {
+      setSessionInformation({
+        ...sessionInfo,
+        date: convertDateToAbbreviation(sessionInfo.date),
+        time_start: convertTimeToMeredian(sessionInfo.time_start),
+        time_end: convertTimeToMeredian(sessionInfo.time_end),
+      })
+      setPlayers(playersRes.data.data as Player[])
+      setWaitlist(waitlistRes.data.data as WaitList[])
+      setTeams(teamsRes.data.data as Team[])
     }
-    setSessionInformation(newSessionInfo)
     return sessionInfo
-  }
-
-  const fetchPlayers = async (sessionId: string | undefined) => {
-    const players: Player[] = (await axios.get(`/api/players/${sessionId}`)).data.data
-
-    setPlayers(players)
-  }
-
-  const fetchWaitlist = async (sessionId: string | undefined) => {
-    const waitList: WaitList[] = (await axios.get(`/api/players/waitlist/${sessionId}`)).data.data;
-    setWaitlist(waitList)
   }
 
   const fetchMyId = async () => {
@@ -58,15 +63,10 @@ function PlayerPage() {
     setMyPlayerId(myPlayerId);
   }
 
-  const fetchTeams = async (sessionId: string | undefined) => {
-    const teams: Team[] = (await axios.get(`/api/teams/${sessionId}`)).data.data
-    setTeams(teams)
-  }
-
   const loadPage = async () => {
     setLoadError(null)
     try {
-      const [sessionInfo] = await Promise.all([fetchSessionData(sessionId), fetchPlayers(sessionId), fetchWaitlist(sessionId), fetchMyId(), fetchTeams(sessionId)])
+      const [sessionInfo] = await Promise.all([refresh(), fetchMyId()])
       if (sessionId) {
         saveLink({
           role: 'player',
@@ -87,6 +87,9 @@ function PlayerPage() {
     loadPage()
   }, [sessionId])
 
+  // Pick up host actions (lock/unlock, payments, teams) without a manual reload.
+  useLiveRefresh(refresh)
+
   const handleLeaveSession = async () => {
     playClickSound()
     setIsLeaving(true)
@@ -95,7 +98,7 @@ function PlayerPage() {
     try {
       await axios.delete(`/api/players/delete/${sessionId}/${userToken}`)
 
-      await Promise.all([fetchPlayers(sessionId), fetchWaitlist(sessionId)])
+      await refresh()
 
       setHasLeft(true)
       removeLink(window.location.pathname)
@@ -121,7 +124,7 @@ function PlayerPage() {
         primary_position: primary,
         secondary_position: secondary,
       })
-      await fetchPlayers(sessionId)
+      await refresh()
       setShowPositionPopup(false)
     } catch (err) {
       setPositionError(getErrorMessage(err, 'Something went wrong saving your position. Please try again.'))
