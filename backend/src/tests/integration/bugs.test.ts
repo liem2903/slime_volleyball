@@ -359,13 +359,36 @@ describe("Locked session stuck after the last unpaid player leaves", () => {
         return { id, paid, pending };
     }
 
-    test("the last payment_pending player leaving completes the session", async () => {
+    test("the last payment_pending player leaving keeps the session locked (host finalises it)", async () => {
         const { id, pending } = await lockedSessionWithOnePaidOnePending();
 
         await request(app).delete(`/api/players/delete/${id}/${pending.hash}`);
 
         expect(await doesPlayerExist(pending.id)).toBe(false);
-        expect(await getSessionState(id)).toBe("completed");
+        expect(await getSessionState(id)).toBe("locked");
+    });
+
+    test("a replacement joining the freed slot of a fully-paid locked session owes payment", async () => {
+        // capacity 3: host + paid + pending, so the session is full with nobody waiting.
+        const { id, pending } = await lockedSessionWithOnePaidOnePending(fullAtThree);
+
+        await request(app).delete(`/api/players/delete/${id}/${pending.hash}`);
+        const res = await request(app).post(`/api/players/create`).send({ name: "Friend", email: "friend@example.com", session_id: id });
+
+        expect(res.status).toBe(200);
+        expect(await getPlayerState(res.body.data.id)).toBe("payment_pending");
+        expect(await getSessionPlayerCount(id)).toBe(3);
+        expect(await getSessionState(id)).toBe("locked");
+    });
+
+    test("joining a full locked session is waitlisted and leaves player_count unchanged", async () => {
+        const { id } = await lockedSessionWithOnePaidOnePending(fullAtThree);
+
+        const res = await request(app).post(`/api/players/create`).send({ name: "Late", email: "late@example.com", session_id: id });
+
+        expect(res.status).toBe(200);
+        expect(await getPlayerState(res.body.data.id)).toBe("waitlist");
+        expect(await getSessionPlayerCount(id)).toBe(3);
     });
 
     test("a payment_pending player leaving while another still owes keeps it locked", async () => {
@@ -395,6 +418,66 @@ describe("Locked session stuck after the last unpaid player leaves", () => {
 
         await request(app).delete(`/api/players/delete/${id}/${pending.hash}`);
 
+        expect(await getSessionState(id)).toBe("locked");
+    });
+});
+
+describe("Host finalises a locked session", () => {
+    const finalise = (id: String, hash: string) => request(app).patch(`/api/admin/${id}/${hash}/finaliseSession`);
+
+    test("completes a locked session once everyone has paid", async () => {
+        const { id, hash } = await newAdminSession();
+        await addConfirmedPlayer(id, "paid@example.com");
+        await setSessionState(id, "locked");
+
+        const res = await finalise(id, hash);
+
+        expect(res.status).toBe(200);
+        expect(await getSessionState(id)).toBe("completed");
+    });
+
+    test("is refused while a player still owes payment", async () => {
+        const { id, hash } = await newAdminSession();
+        await addConfirmedPlayer(id, "paid@example.com");
+        await addPaymentPendingPlayer(id, crypto.randomUUID(), "pending@example.com");
+        await setSessionState(id, "locked");
+
+        const res = await finalise(id, hash);
+
+        expect(res.status).toBe(400);
+        expect(await getSessionState(id)).toBe("locked");
+    });
+
+    test("is refused when nobody has paid (the host should unlock instead)", async () => {
+        const { id, hash } = await newAdminSession();
+        await setSessionState(id, "locked");
+
+        const res = await finalise(id, hash);
+
+        expect(res.status).toBe(400);
+        expect(await getSessionState(id)).toBe("locked");
+    });
+
+    test.each(["unlocked", "completed", "teams", "cancelled"])("is refused from '%s'", async (state) => {
+        const { id, hash } = await newAdminSession();
+        await addConfirmedPlayer(id, "paid@example.com");
+        await setSessionState(id, state);
+
+        const res = await finalise(id, hash);
+
+        expect(res.status).toBe(400);
+        expect(await getSessionState(id)).toBe(state);
+    });
+
+    test("is refused with another session's admin token", async () => {
+        const { id } = await newAdminSession();
+        const other = await newAdminSession();
+        await addConfirmedPlayer(id, "paid@example.com");
+        await setSessionState(id, "locked");
+
+        const res = await finalise(id, other.hash);
+
+        expect(res.status).toBe(401);
         expect(await getSessionState(id)).toBe("locked");
     });
 });

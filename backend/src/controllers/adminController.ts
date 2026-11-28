@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from 'express';
-import { lockSessionBusiness, kickPlayerBusiness, swapStatesBusiness, confirmPlayerBusiness, unlockSessionBusiness, changeCapacityBusiness, moveToTeamsBusiness, assignTeamBusiness, assignPositionBusiness } from '../business/adminBusiness';
+import { lockSessionBusiness, kickPlayerBusiness, swapStatesBusiness, confirmPlayerBusiness, unlockSessionBusiness, changeCapacityBusiness, moveToTeamsBusiness, assignTeamBusiness, assignPositionBusiness, finaliseSessionBusiness } from '../business/adminBusiness';
 import { TeamInput } from '../utility/types';
 
 export async function lockSession(req: Request, res: Response, next: NextFunction) {
@@ -53,6 +53,17 @@ export async function unlockSession(req: Request, res: Response, next: NextFunct
         const { sessionId } = req.params;
 
         await unlockSessionBusiness(sessionId);
+        res.status(200).json({success: true});
+    } catch (err) {
+        next(err);
+    }
+}
+
+export async function finaliseSession(req: Request, res: Response, next: NextFunction) {
+    try {
+        const { sessionId } = req.params;
+
+        await finaliseSessionBusiness(sessionId);
         res.status(200).json({success: true});
     } catch (err) {
         next(err);

@@ -31,25 +31,3 @@ export async function releaseSlot(client: PoolClient, sessionId: string, session
 
     await client.query(`UPDATE sessions SET player_count = player_count - 1 WHERE id = $1`, [sessionId]);
 }
-
-/**
- * Call after anything that can remove the last unpaid player from a locked session: a payment
- * being confirmed, or a payment_pending player leaving. Must run inside the caller's transaction
- * with the session row already locked (SELECT ... FOR UPDATE).
- *
- * Moves a locked session to 'completed' once nobody owes payment. It requires at least one
- * confirmed player: a locked session everyone has left stays locked so the admin can unlock it,
- * rather than becoming an empty completed session that can never reopen.
- */
-export async function completeIfAllPaid(client: PoolClient, sessionId: string) {
-    const { rows } = await client.query(
-        `SELECT COUNT(*) FILTER (WHERE state = 'payment_pending') AS pending,
-                COUNT(*) FILTER (WHERE state = 'confirmed') AS confirmed
-         FROM attendances WHERE session_id = $1`,
-        [sessionId]
-    );
-
-    if (Number(rows[0].pending) === 0 && Number(rows[0].confirmed) > 0) {
-        await client.query(`UPDATE sessions SET state = 'completed' WHERE id = $1 AND state = 'locked'`, [sessionId]);
-    }
-}

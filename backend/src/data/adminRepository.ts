@@ -16,7 +16,7 @@ export async function lockSessionRepository(state: string, sessionId: string) {
         if (session_data.length === 0) throw new NotFoundError();
         if (session_data[0].state === state) throw new BadRequestError("Session is already in the suggested changed state", "REDUNDANT CHANGE");
         // This endpoint only performs unlocked -> locked. Every other transition has its own
-        // endpoint (unlockSession, confirm -> completed, moveToTeams) with its own rules.
+        // endpoint (unlockSession, finaliseSession, moveToTeams) with its own rules.
         if (state !== "locked") throw new BadRequestError("lockSession can only move a session to 'locked'", "INVALID TRANSITION");
         if (session_data[0].state !== "unlocked") throw new BadRequestError("Only an unlocked session can be locked", "WRONG STATE");
         if (session_data[0].player_count < 2) throw new BadRequestError("Not enough players to lock", "NOT ENOUGH PLAYERS");
@@ -102,10 +102,6 @@ export async function swapStatesRepository(waitlistId: string, interestedId: str
     }
 }
 
-// Confirm player.
-
-// Check if all players have been confirmed --> IF HAVE THEN SET SESSION TO COMPLETE.
-
 export async function confirmPlayerRepository(playerId: string, sessionId: string) {
     const client = await pool.connect();
 
@@ -122,11 +118,9 @@ export async function confirmPlayerRepository(playerId: string, sessionId: strin
         if (playerData.length == 0) throw new NotFoundError();
         if (playerData[0].state != "payment_pending") throw new BadRequestError("Player is not in locked session", "State Error");
 
+        // Confirming the last payment does not complete the session: the host finalises it
+        // explicitly (finaliseSessionRepository), so a slot freed later can still be filled.
         await client.query('UPDATE attendances SET state = $1 WHERE id = $2', ["confirmed", playerId]);
-
-        if ((await client.query('SELECT id FROM attendances WHERE session_id = $1 AND state = $2', [sessionId, "payment_pending"])).rows.length == 0) {            
-            await client.query('UPDATE sessions SET state = $1 WHERE id = $2', ["completed", sessionId])
-        }
 
         await client.query('COMMIT');
     } catch (err) {
@@ -308,9 +302,9 @@ export async function unlockSessionRepository(sessionId: string) {
         // Undo the lock: everyone the lock asked to pay goes back to plain 'interested'.
         await client.query('UPDATE attendances SET state = $1 WHERE session_id = $2 AND state = $3', ["interested", sessionId, "payment_pending"]);
 
-        // Joins during the lock were waitlisted even when there was room (createPlayerRepository).
-        // An unlocked session with free slots and a waitlist is inconsistent, so fill the room
-        // oldest-first, the same way changeCapacity does.
+        // Joins take free slots in either state, so this is normally a no-op. It is kept as a
+        // safeguard: an unlocked session with free slots and a waitlist is inconsistent, so fill
+        // the room oldest-first, the same way changeCapacity does.
         const room = session_data[0].capacity - session_data[0].player_count;
         let player_count = session_data[0].player_count;
 
@@ -328,6 +322,47 @@ export async function unlockSessionRepository(sessionId: string) {
 
         await client.query('UPDATE sessions SET state = $1, price_per_player = NULL, player_count = $2 WHERE id = $3', ["unlocked", player_count, sessionId]);
 
+        await client.query('COMMIT');
+    } catch (err) {
+        await client.query('ROLLBACK');
+
+        if (err instanceof DatabaseError) ErrorParse(err);
+        else throw err;
+    } finally {
+        client.release();
+    }
+}
+
+/**
+ * locked -> completed, on the host's explicit request. Completion used to happen automatically
+ * on the last payment or the last unpaid player leaving, which closed the session with a free
+ * slot the host could no longer fill. Now the host decides when nobody else can join.
+ *
+ * Requires nobody still owing payment, and at least one confirmed player so an empty locked
+ * session is unlocked rather than completed (a completed session can never reopen).
+ */
+export async function finaliseSessionRepository(sessionId: string) {
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        const { rows: session_data } = await client.query('SELECT state FROM sessions WHERE id = $1 FOR UPDATE', [sessionId]);
+
+        if (session_data.length === 0) throw new NotFoundError();
+        if (session_data[0].state !== "locked") throw new BadRequestError("Only a locked session can be finalised", "WRONG STATE");
+
+        const { rows } = await client.query(
+            `SELECT COUNT(*) FILTER (WHERE state = 'payment_pending') AS pending,
+                    COUNT(*) FILTER (WHERE state = 'confirmed') AS confirmed
+             FROM attendances WHERE session_id = $1`,
+            [sessionId]
+        );
+
+        if (Number(rows[0].pending) > 0) throw new BadRequestError("Some players have not paid yet", "PAYMENT PENDING");
+        if (Number(rows[0].confirmed) === 0) throw new BadRequestError("No players have paid: unlock the session instead", "NO CONFIRMED PLAYERS");
+
+        await client.query(`UPDATE sessions SET state = 'completed' WHERE id = $1`, [sessionId]);
         await client.query('COMMIT');
     } catch (err) {
         await client.query('ROLLBACK');

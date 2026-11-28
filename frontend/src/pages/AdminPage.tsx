@@ -33,6 +33,8 @@ function AdminPage() {
   const [isUnlocking, setIsUnlocking] = useState(false)
   const [unlockError, setUnlockError] = useState<string | null>(null)
   const [confirmError, setConfirmError] = useState<string | null>(null)
+  const [isFinalising, setIsFinalising] = useState(false)
+  const [finaliseError, setFinaliseError] = useState<string | null>(null)
 
   const [showTeamsPopup, setShowTeamsPopup] = useState(false)
   const [teamsError, setTeamsError] = useState<string | null>(null)
@@ -145,6 +147,21 @@ function AdminPage() {
     }
   }
 
+  const handleFinalise = async () => {
+    playClickSound()
+    setIsFinalising(true)
+    setFinaliseError(null)
+
+    try {
+      await axios.patch(`/api/admin/${sessionId}/${adminId}/finaliseSession`)
+      await Promise.all([fetchSessionData(sessionId), fetchPlayers(sessionId), fetchWaitlist(sessionId)])
+    } catch {
+      setFinaliseError('Something went wrong finalising the session. Please try again.')
+    } finally {
+      setIsFinalising(false)
+    }
+  }
+
   const handleConfirmPayment = async (playerId: string) => {
     playClickSound()
     setConfirmError(null)
@@ -175,6 +192,7 @@ function AdminPage() {
   const isTeams = sessionInformation?.state === 'teams'
   const isOver = isCompleted || isCancelled
   const hasConfirmedPlayer = players.some((player) => player.state === 'confirmed')
+  const hasPendingPayment = players.some((player) => player.state === 'payment_pending')
   const assignedPlayerIds = new Set(teams.flatMap((team) => team.players.map((player) => player.id)))
   const unassignedConfirmedPlayers = players.filter(
     (player) => player.state === 'confirmed' && !assignedPlayerIds.has(player.id),
@@ -433,10 +451,22 @@ function AdminPage() {
         </div>
       ) : isLocked ? (
         hasConfirmedPlayer ? (
-          <div className="mt-16 w-full max-w-md rounded-xl bg-amber-50 px-5 py-3 text-center">
-            <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">
-              Locked — payment collection open
-            </p>
+          <div className="mt-16 flex w-full max-w-md flex-col items-center gap-3">
+            <div className="w-full rounded-xl bg-amber-50 px-5 py-3 text-center">
+              <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">
+                {hasPendingPayment ? 'Locked — payment collection open' : 'Everyone has paid — still open to replacements'}
+              </p>
+            </div>
+            {!hasPendingPayment && (
+              <button
+                onClick={handleFinalise}
+                disabled={isFinalising}
+                className="w-full max-w-sm cursor-pointer rounded-xl bg-amber-500 px-8 py-3 font-semibold text-white shadow-md shadow-amber-500/25 transition-all duration-150 hover:-translate-y-0.5 hover:bg-amber-600 hover:shadow-lg hover:shadow-amber-500/30 active:translate-y-0 active:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 disabled:hover:shadow-md"
+              >
+                {isFinalising ? 'Finalising…' : 'Finalise session'}
+              </button>
+            )}
+            {finaliseError && <p className="text-sm text-rose-500">{finaliseError}</p>}
           </div>
         ) : (
           <div className="mt-16 flex w-full max-w-sm flex-col items-center gap-3">

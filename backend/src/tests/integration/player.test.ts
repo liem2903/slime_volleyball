@@ -227,10 +227,11 @@ describe("POST: Creating a player - happy path", () => {
 
         try {   
             expect(res.status).toBe(200);
-            expect(await getPlayerState(res.body.data.id)).toBe("waitlist");
+            // A free slot in a locked session is taken straight away, owing the fixed price.
+            expect(await getPlayerState(res.body.data.id)).toBe("payment_pending");
         } finally {
-            deletePlayer(res.body.data.id, session_id);
-            deleteSession(session_id);
+            await deletePlayer(res.body.data.id, session_id);
+            await deleteSession(session_id);
         }
     })
 })

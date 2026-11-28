@@ -1,4 +1,4 @@
-import { lockSessionRepository, kickPlayerRepository, swapStatesRepository, confirmPlayerRepository, unlockSessionRepository, changeCapacityRepository, moveToTeamsRepository, assignTeamRepository, assignPositionRepository } from '../data/adminRepository';
+import { lockSessionRepository, kickPlayerRepository, swapStatesRepository, confirmPlayerRepository, unlockSessionRepository, changeCapacityRepository, moveToTeamsRepository, assignTeamRepository, assignPositionRepository, finaliseSessionRepository } from '../data/adminRepository';
 import { TeamInput, TeamPosition } from '../utility/types';
 import crypto from 'crypto';
 
@@ -20,6 +20,10 @@ export async function confirmPlayerBusiness(playerId: string, sessionId: string)
 
 export async function unlockSessionBusiness(sessionId: string) {
     await unlockSessionRepository(sessionId);
+}
+
+export async function finaliseSessionBusiness(sessionId: string) {
+    await finaliseSessionRepository(sessionId);
 }
 
 export async function changeCapacityBusiness(capacity: number, sessionId: string) {

@@ -415,14 +415,14 @@ describe("Marking someone as paid", () => {
         }
     });
 
-    test("Session is complete after all players have paid", async () => {
+    test("Session stays locked after all players have paid (the host finalises it)", async () => {
         await lockSession(id);
 
         try {
             let res = await request(app).patch(`/api/admin/${id}/${hash}/${player_id_1}/confirm`);
 
             expect(res.status).toBe(200);
-            expect(await getSessionState(id)).toBe("completed");
+            expect(await getSessionState(id)).toBe("locked");
         } finally {
             deletePlayer(player_id_1, id);
         }
@@ -458,7 +458,7 @@ describe("Marking someone as paid", () => {
 })
 
 describe("Race Condition for Updating Player", () => {
-    test("2 Players Concurrently paying - only two interested players. Session should update", async () => {
+    test("2 Players Concurrently paying - both confirmed, session stays locked", async () => {
         
         for (let i = 0; i < 5; i += 1) {
             const {id, hash} = await addAdminSession(mock_session_with_court_capacity_2);
@@ -481,7 +481,7 @@ describe("Race Condition for Updating Player", () => {
 
                 expect(await getPlayerState(player_1_id)).toBe("confirmed");
                 expect(await getPlayerState(player_2_id)).toBe("confirmed");
-                expect(await getSessionState(id)).toBe("completed");
+                expect(await getSessionState(id)).toBe("locked");
             } finally {
                 await deletePlayer(player_1_id, id);
                 await deletePlayer(player_2_id, id);

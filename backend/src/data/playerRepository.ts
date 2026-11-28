@@ -3,7 +3,7 @@ import  { pool } from "../setup/data";
 import { DatabaseError } from "pg";
 import ErrorParse from '../errorHandling/DataBaseErrorParser';
 import { BadRequestError, ConflictError, InvalidParametersError, NotFoundError } from "../errorHandling/error";
-import { SLOT_HOLDING_STATES, releaseSlot, completeIfAllPaid } from "./attendanceSlots";
+import { SLOT_HOLDING_STATES, releaseSlot } from "./attendanceSlots";
 
 // Session states in which players may still join or leave.
 const JOINABLE_STATES: readonly string[] = ["unlocked", "locked"];
@@ -64,16 +64,17 @@ export async function createPlayerRepository(session_id: string, name: string, e
         const { rows: currentSession } = await client.query('SELECT state FROM sessions WHERE id = $1 FOR UPDATE', [session_id]);
 
         if (currentSession.length === 0) throw new NotFoundError();
-        // Joining is only possible before payments are settled: unlocked (take a slot if free) or
-        // locked (always waitlisted). completed / teams / cancelled sessions are closed.
+        // Joining is only possible before the session is finalised: unlocked or locked.
+        // completed / teams / cancelled sessions are closed.
         if (!JOINABLE_STATES.includes(currentSession[0].state)) throw new BadRequestError("Session is not open to new players", "WRONG STATE");
 
-        if (currentSession[0].state == "locked") {
-            attendance_state = "waitlist";
-        } else {
-            const { rowCount } = await client.query(`UPDATE sessions SET player_count = player_count + 1 WHERE id = $1 AND player_count < capacity`, [session_id]);        
-            attendance_state = rowCount == 1 ? "interested" : "waitlist";
-        }
+        // Take a free slot if there is one, in either joinable state, so there is never a free slot
+        // while someone waits. A player taking a slot in a locked session owes the price fixed at
+        // lock time straight away, the same as a waitlister promoted by releaseSlot.
+        const { rowCount } = await client.query(`UPDATE sessions SET player_count = player_count + 1 WHERE id = $1 AND player_count < capacity`, [session_id]);
+
+        if (rowCount !== 1) attendance_state = "waitlist";
+        else attendance_state = currentSession[0].state === "locked" ? "payment_pending" : "interested";
             
         await client.query(`INSERT INTO attendances (id, name, email, user_token_hash, state, session_id, joined_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`, [player_id, name, email, user_token_hash, attendance_state, session_id, joined_at]);
         await client.query('COMMIT');
@@ -114,11 +115,9 @@ export async function deletePlayerRepository(encryptedToken: string, sessionId: 
 
         // Only a player who held a slot frees one; a waitlister leaving changes nothing else.
         if (SLOT_HOLDING_STATES.includes(player[0].state)) {
+            // The session stays locked even if everyone left has paid: completing it is the host's
+            // decision (finaliseSession), so a replacement can still join the freed slot.
             await releaseSlot(client, sessionId, session[0]);
-
-            // If that was the last unpaid player in a locked session (and no waitlister was
-            // promoted into the slot), everyone left has paid: the session is now complete.
-            if (session[0].state === "locked") await completeIfAllPaid(client, sessionId);
         }
 
         await client.query('COMMIT');
