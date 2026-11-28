@@ -31,7 +31,7 @@ HTTP request
 
 ### Enums
 - `session_state`: `'unlocked' | 'locked' | 'completed' | 'cancelled'` (default `'unlocked'`)
-- `attendance_state`: `'waitlist' | 'interested' | 'payment_pending' | 'confirmed' | 'cancelled' | 'payment_cancelled'` (default `'interested'`)
+- `attendance_state`: `'waitlist' | 'interested' | 'payment_pending' | 'confirmed'` (default `'interested'`)
 
 ### `sessions` table
 | column | type | notes |

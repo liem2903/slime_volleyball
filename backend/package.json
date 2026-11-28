@@ -8,7 +8,7 @@
     "build": "tsc",
     "start": "node dist/setup/index.js",
     "test": "jest",
-    "db:migrate": "set -a && . ./.env && set +a && psql \"$DATABASE_URL\" -f ../migrations/001_initial_schema.sql -f ../migrations/002_add_team_position.sql"
+    "db:migrate": "set -a && . ./.env && set +a && psql \"$DATABASE_URL\" -f ../migrations/001_initial_schema.sql -f ../migrations/002_add_team_position.sql -f ../migrations/003_drop_unused_attendance_states.sql"
   },
   "dependencies": {
     "dotenv": "^17.4.2",

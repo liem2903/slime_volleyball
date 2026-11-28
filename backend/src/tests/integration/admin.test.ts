@@ -1865,7 +1865,7 @@ describe("Race Condition for Assigning a Player to a Team", () => {
 });
 
 describe("Assigning a player to a team - player validation", () => {
-    test.each(["waitlist", "interested", "payment_pending", "cancelled", "payment_cancelled"] as const)(
+    test.each(["waitlist", "interested", "payment_pending"] as const)(
         "Rejects a player whose state is '%s', not 'confirmed'",
         async (state) => {
             const { id, hash, teams } = await setupSessionInTeamsState([10, 10]);
@@ -1957,7 +1957,7 @@ describe("Assigning a player to a team - player validation", () => {
         const { id, hash, teams } = await setupSessionInTeamsState([10, 10]);
         const playerId = await addConfirmedPlayer(id, "assignteam-degraded@gmail.com");
         await setPlayerTeamId(playerId, teams[0].id);
-        await setPlayerState(playerId, "cancelled");
+        await setPlayerState(playerId, "payment_pending");
 
         try {
             const res = await request(app).patch(`/api/admin/${id}/${hash}/${playerId}/assignTeam`).send({ team_id: teams[1].id });

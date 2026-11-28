@@ -52,7 +52,7 @@ const mockSession: SessionRequest = {
 };
 
 const POSITIONS: readonly TeamPosition[] = ["middle", "oppo", "outside", "lib", "setter"];
-const NON_CONFIRMED_STATES = ["waitlist", "interested", "payment_pending", "cancelled", "payment_cancelled"] as const;
+const NON_CONFIRMED_STATES = ["waitlist", "interested", "payment_pending"] as const;
 const NON_TEAMS_STATES = ["unlocked", "locked", "completed", "cancelled"] as const;
 
 function assignPosition(sessionId: String, adminHash: string, playerId: String, position: TeamPosition | null) {
