@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useParams } from 'react-router-dom'
 import axios from 'axios'
+import { getErrorMessage, getLoadErrorMessage } from '../lib/apiError'
+import LoadErrorScreen from '../components/LoadErrorScreen'
 import { playClickSound } from '../lib/sound'
 import PersonRow from '../components/PersonRow'
 import StatusBadge from '../components/StatusBadge'
@@ -13,6 +15,7 @@ function PlayerPage() {
   const { userToken, sessionId } = useParams<string>()
 
   const [sessionInformation, setSessionInformation] = useState<SessionResult>()
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [players, setPlayers] = useState<Player[]>([])
   const [waitlist, setWaitlist] = useState<WaitList[]>([])
   const [teams, setTeams] = useState<Team[]>([])
@@ -58,12 +61,17 @@ function PlayerPage() {
     setTeams(teams)
   }
 
+  const loadPage = async () => {
+    setLoadError(null)
+    try {
+      await Promise.all([fetchSessionData(sessionId), fetchPlayers(sessionId), fetchWaitlist(sessionId), fetchMyId(), fetchTeams(sessionId)])
+    } catch (err) {
+      setLoadError(getLoadErrorMessage(err))
+    }
+  }
+
   useEffect(() => {
-    fetchSessionData(sessionId);
-    fetchPlayers(sessionId);
-    fetchWaitlist(sessionId);
-    fetchMyId();
-    fetchTeams(sessionId);
+    loadPage()
   }, [sessionId])
 
   const handleLeaveSession = async () => {
@@ -77,8 +85,8 @@ function PlayerPage() {
       await Promise.all([fetchPlayers(sessionId), fetchWaitlist(sessionId)])
 
       setHasLeft(true)
-    } catch {
-      setLeaveError('Something went wrong. Please try again.')
+    } catch (err) {
+      setLeaveError(getErrorMessage(err, 'Something went wrong. Please try again.'))
     } finally {
       setIsLeaving(false)
     }
@@ -101,10 +109,12 @@ function PlayerPage() {
       })
       await fetchPlayers(sessionId)
       setShowPositionPopup(false)
-    } catch {
-      setPositionError('Something went wrong saving your position. Please try again.')
+    } catch (err) {
+      setPositionError(getErrorMessage(err, 'Something went wrong saving your position. Please try again.'))
     }
   }
+
+  if (loadError) return <LoadErrorScreen message={loadError} onRetry={loadPage} />
 
   return (
     <div className="flex min-h-screen flex-col items-center bg-gradient-to-b from-emerald-50 via-neutral-50 to-neutral-50 px-6 py-20">

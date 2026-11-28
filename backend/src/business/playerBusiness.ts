@@ -3,6 +3,9 @@ import { generateSHA256 } from '../utility/helper';
 import { Player, PlayerPosition, PlayerResponse, WaitList } from '../utility/types';
 import crypto from 'crypto';
 
+// Base URL of the frontend, used to build share links. Set per environment (compose, Railway).
+const FRONTEND_URL = process.env.FRONTEND_URL ?? 'http://localhost:5173';
+
 export async function getPlayersBusiness(sessionId: string): Promise<Player[]> {
     return await getPlayerRepository(sessionId);
 }
@@ -15,7 +18,7 @@ export async function createPlayerBusiness(session_id: string, name: string, ema
     let joined_at = new Date().toISOString();
     let user_token = crypto.randomUUID();
     let player_id = crypto.randomUUID();
-    let user_link = `http://localhost:5173/player/${session_id}/${user_token}`;
+    let user_link = `${FRONTEND_URL}/player/${session_id}/${user_token}`;
     
     const user_token_hash = generateSHA256(user_token);
     

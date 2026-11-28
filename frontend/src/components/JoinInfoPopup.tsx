@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { playClickSound } from '../lib/sound'
+import { getErrorMessage } from '../lib/apiError'
 
 function JoinInfoPopup({
   onClose,
@@ -16,7 +17,7 @@ function JoinInfoPopup({
     price: number,
     courtName: string,
     hostIsPlayer: boolean,
-  ) => void
+  ) => Promise<void>
 }) {
   const [email, setEmail] = useState('')
   const [username, setUsername] = useState('')
@@ -28,8 +29,10 @@ function JoinInfoPopup({
   const [courtName, setCourtName] = useState('')
   const [hostIsPlayer, setHostIsPlayer] = useState(true)
   const [error, setError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (isSubmitting) return
     if (
       !email.trim() ||
       !username.trim() ||
@@ -50,7 +53,15 @@ function JoinInfoPopup({
       return
     }
     playClickSound()
-    onSubmit(email, username, Number(capacity), date, startTime, endTime, Number(price), courtName.trim(), hostIsPlayer)
+    setError('')
+    setIsSubmitting(true)
+    try {
+      await onSubmit(email, username, Number(capacity), date, startTime, endTime, Number(price), courtName.trim(), hostIsPlayer)
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -187,9 +198,10 @@ function JoinInfoPopup({
 
         <button
           onClick={handleSubmit}
-          className="mt-6 w-full cursor-pointer rounded-xl bg-amber-600 px-8 py-3 font-semibold text-white shadow-sm transition-colors duration-150 hover:bg-amber-700 active:bg-amber-800"
+          disabled={isSubmitting}
+          className="mt-6 w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 rounded-xl bg-amber-600 px-8 py-3 font-semibold text-white shadow-sm transition-colors duration-150 hover:bg-amber-700 active:bg-amber-800"
         >
-          Continue
+          {isSubmitting ? 'Please wait…' : 'Continue'}
         </button>
       </div>
     </div>

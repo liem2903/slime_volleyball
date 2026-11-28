@@ -9,6 +9,8 @@ import TeamsBoard from '../components/TeamsBoard'
 import { convertDateToAbbreviation, convertTimeToMeredian } from '../helpers/sessionHelpers';
 import type { WaitList, Player, SessionResult, PlayerResponse, Team } from '../types'
 import axios from 'axios'
+import { getLoadErrorMessage } from '../lib/apiError'
+import LoadErrorScreen from '../components/LoadErrorScreen'
 
 function SessionPage() {
   const [isPopupOpen, setIsPopupOpen] = useState(false)
@@ -19,8 +21,9 @@ function SessionPage() {
   const [ waitlist, setWaitlist ] = useState<WaitList[]>([]);
   const [ teams, setTeams ] = useState<Team[]>([]);
   const { sessionId } = useParams<string>();
+  const [ loadError, setLoadError ] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadPage = async () => {
     const fetchSessionData = async (sessionId: string | undefined) => {
       let sessionInfo: SessionResult = (await axios.get(`/api/session/${sessionId}`)).data.data;
 
@@ -43,17 +46,25 @@ function SessionPage() {
       setTeams(teams)
     }
 
-    fetchSessionData(sessionId);
-    fetchPlayers(sessionId);
-    fetchWaitlist(sessionId);
-    fetchTeams(sessionId);
-  }, [])
+    setLoadError(null)
+    try {
+      await Promise.all([fetchSessionData(sessionId), fetchPlayers(sessionId), fetchWaitlist(sessionId), fetchTeams(sessionId)])
+    } catch (err) {
+      setLoadError(getLoadErrorMessage(err))
+    }
+  }
+
+  useEffect(() => {
+    loadPage()
+  }, [sessionId])
 
   const isLocked = sessionInformation?.state === 'locked'
   const isCompleted = sessionInformation?.state === 'completed'
   const isCancelled = sessionInformation?.state === 'cancelled'
   const isTeams = sessionInformation?.state === 'teams'
   const isOver = isCompleted || isCancelled
+
+  if (loadError) return <LoadErrorScreen message={loadError} onRetry={loadPage} />
 
   return (
     <div className="flex min-h-screen flex-col items-center bg-gradient-to-b from-emerald-50 via-neutral-50 to-neutral-50 px-6 py-20">

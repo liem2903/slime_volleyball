@@ -1,24 +1,35 @@
 import { useState } from 'react'
 import { playClickSound } from '../lib/sound'
+import { getErrorMessage } from '../lib/apiError'
 
 function JoinSessionPopup({
   onClose,
   onSubmit,
 }: {
   onClose: () => void
-  onSubmit: (email: string, name: string) => void
+  onSubmit: (email: string, name: string) => Promise<void>
 }) {
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (isSubmitting) return
     if (!email.trim() || !name.trim()) {
       setError('Please enter your name and email.')
       return
     }
     playClickSound()
-    onSubmit(email, name)
+    setError('')
+    setIsSubmitting(true)
+    try {
+      await onSubmit(email, name)
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -72,9 +83,10 @@ function JoinSessionPopup({
 
         <button
           onClick={handleSubmit}
-          className="mt-6 w-full cursor-pointer rounded-xl bg-amber-600 px-8 py-3 font-semibold text-white shadow-sm transition-colors duration-150 hover:bg-amber-700 active:bg-amber-800"
+          disabled={isSubmitting}
+          className="mt-6 w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 rounded-xl bg-amber-600 px-8 py-3 font-semibold text-white shadow-sm transition-colors duration-150 hover:bg-amber-700 active:bg-amber-800"
         >
-          Join session
+          {isSubmitting ? 'Please wait…' : 'Join session'}
         </button>
       </div>
     </div>

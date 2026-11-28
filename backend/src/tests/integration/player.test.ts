@@ -236,6 +236,63 @@ describe("POST: Creating a player - happy path", () => {
     })
 })
 
+describe("POST: Creating a player - duplicate email", () => {
+    test("Joining twice with the same email is rejected with a readable 409", async () => {
+        const session_id = await addSession(mock_session_host_not_player);
+        const first = await request(app).post('/api/players/create').send({ name: "Ben", email: "ben@gmail.com", session_id });
+
+        try {
+            expect(first.status).toBe(200);
+            const countAfterFirst = await getPlayerCount(session_id);
+
+            const second = await request(app).post('/api/players/create').send({ name: "Imposter", email: "ben@gmail.com", session_id });
+
+            expect(second.status).toBe(409);
+            expect(second.body.message).toBe("That email has already joined this session");
+            // The rejected join must not take a slot.
+            expect(await getPlayerCount(session_id)).toBe(countAfterFirst);
+        } finally {
+            await deletePlayer(first.body.data.id, session_id);
+            await deleteSession(session_id);
+        }
+    });
+
+    test("Email comparison ignores case and surrounding whitespace", async () => {
+        const session_id = await addSession(mock_session_host_not_player);
+        const first = await request(app).post('/api/players/create').send({ name: "Ben", email: "Ben@Gmail.com", session_id });
+
+        try {
+            expect(first.status).toBe(200);
+            expect(first.body.data.email).toBe("ben@gmail.com");
+
+            const second = await request(app).post('/api/players/create').send({ name: "Ben again", email: "  BEN@gmail.COM ", session_id });
+
+            expect(second.status).toBe(409);
+            expect(second.body.message).toBe("That email has already joined this session");
+        } finally {
+            await deletePlayer(first.body.data.id, session_id);
+            await deleteSession(session_id);
+        }
+    });
+
+    test("The same email can join a different session", async () => {
+        const session_a = await addSession(mock_session_host_not_player);
+        const session_b = await addSession(mock_session_host_not_player);
+        const a = await request(app).post('/api/players/create').send({ name: "Ben", email: "ben@gmail.com", session_id: session_a });
+        const b = await request(app).post('/api/players/create').send({ name: "Ben", email: "ben@gmail.com", session_id: session_b });
+
+        try {
+            expect(a.status).toBe(200);
+            expect(b.status).toBe(200);
+        } finally {
+            await deletePlayer(a.body.data.id, session_a);
+            await deletePlayer(b.body.data.id, session_b);
+            await deleteSession(session_a);
+            await deleteSession(session_b);
+        }
+    });
+});
+
 // Player Drop Out.
 describe("DELETE: Player Drops Out", () => {
     test("Happy Path: Player Drops Out - No Waitlist", async () => {

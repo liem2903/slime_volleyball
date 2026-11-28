@@ -36,6 +36,7 @@ export async function check_is_admin(req: Request, res: Response, next: NextFunc
     // error here leaves the request hanging and surfaces as an unhandled rejection.
     try {
         const { sessionId, adminId } = req.params;
+    
         const decodedAdminId = generateSHA256(adminId);
 
         if (!(await checkIsAdmin(sessionId, decodedAdminId))) {

@@ -2,6 +2,9 @@ import { createSessionData, getSessionData } from '../data/sessionRepository';
 import { Links, SessionBusinessRequest, SessionResult } from '../utility/types'
 import { generateSHA256 } from '../utility/helper';
 
+// Base URL of the frontend, used to build share links. Set per environment (compose, Railway).
+const FRONTEND_URL = process.env.FRONTEND_URL ?? 'http://localhost:5173';
+
 export async function createSessionBusiness(capacity: number, date: string, startTime: string, endTime: string, price: number, email: string, name: string, courtName: string, hostIsPlayer: boolean): Promise<Links> {
     // So I need to generate session ID with code - and generate my two links.
     const created_at = new Date().toISOString();
@@ -11,9 +14,9 @@ export async function createSessionBusiness(capacity: number, date: string, star
     const session_id = crypto.randomUUID();
     const opaque_token = crypto.randomUUID();
     // GENERATE USER LINK FOR SESSION.
-    const user_link = `http://localhost:5173/session/${session_id}`;
+    const user_link = `${FRONTEND_URL}/session/${session_id}`;
     // GENERATE ADMIN LINK FOR SESSION. 
-    const admin_link = `http://localhost:5173/session/${session_id}/${opaque_token}`;
+    const admin_link = `${FRONTEND_URL}/session/${session_id}/${opaque_token}`;
     const admin_token_hash = generateSHA256(opaque_token);
 
     const cost_cents = Math.round((Number(price) * 100)); 

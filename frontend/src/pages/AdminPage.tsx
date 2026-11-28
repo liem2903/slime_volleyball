@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useParams } from 'react-router-dom'
 import axios from 'axios'
+import { getErrorMessage, getLoadErrorMessage } from '../lib/apiError'
+import LoadErrorScreen from '../components/LoadErrorScreen'
 import { playClickSound } from '../lib/sound'
 import PersonRow from '../components/PersonRow'
 import StatusBadge from '../components/StatusBadge'
@@ -18,6 +20,7 @@ function AdminPage() {
   const { sessionId, adminId } = useParams<string>()
 
   const [sessionInformation, setSessionInformation] = useState<SessionResult>()
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [players, setPlayers] = useState<Player[]>([])
   const [waitlist, setWaitlist] = useState<WaitList[]>([])
   const [kickError, setKickError] = useState<string | null>(null)
@@ -83,11 +86,17 @@ function AdminPage() {
     setTeams(teams)
   }
 
+  const loadPage = async () => {
+    setLoadError(null)
+    try {
+      await Promise.all([fetchSessionData(sessionId), fetchPlayers(sessionId), fetchWaitlist(sessionId), fetchTeams(sessionId)])
+    } catch (err) {
+      setLoadError(getLoadErrorMessage(err))
+    }
+  }
+
   useEffect(() => {
-    fetchSessionData(sessionId)
-    fetchPlayers(sessionId)
-    fetchWaitlist(sessionId)
-    fetchTeams(sessionId)
+    loadPage()
   }, [sessionId])
 
   const handleKick = async (playerId: string) => {
@@ -97,8 +106,8 @@ function AdminPage() {
     try {
       await axios.delete(`/api/admin/${sessionId}/${adminId}/${playerId}/deletePlayer`);
       await Promise.all([fetchPlayers(sessionId), fetchWaitlist(sessionId), fetchTeams(sessionId)]);
-    } catch {
-      setKickError('Something went wrong removing that player. Please try again.')
+    } catch (err) {
+      setKickError(getErrorMessage(err, 'Something went wrong removing that player. Please try again.'))
     }
   }
 
@@ -112,8 +121,8 @@ function AdminPage() {
       await axios.patch(`/api/admin/${sessionId}/${adminId}/${waitlistPlayer.id}/${swapCandidate.id}/swapStates`)
       await Promise.all([fetchPlayers(sessionId), fetchWaitlist(sessionId)])
       setSwapCandidate(null)
-    } catch {
-      setSwapError('Something went wrong swapping that player. Please try again.')
+    } catch (err) {
+      setSwapError(getErrorMessage(err, 'Something went wrong swapping that player. Please try again.'))
     }
   }
 
@@ -125,8 +134,8 @@ function AdminPage() {
     try {
       await axios.patch(`/api/admin/${sessionId}/${adminId}/lockSession`, { state: 'locked' })
       await Promise.all([fetchSessionData(sessionId), fetchPlayers(sessionId), fetchWaitlist(sessionId)])
-    } catch {
-      setPaymentError('Something went wrong. Please try again.')
+    } catch (err) {
+      setPaymentError(getErrorMessage(err, 'Something went wrong. Please try again.'))
     } finally {
       setIsProcessingPayment(false)
     }
@@ -140,8 +149,8 @@ function AdminPage() {
     try {
       await axios.patch(`/api/admin/${sessionId}/${adminId}/unlockSession`)
       await Promise.all([fetchSessionData(sessionId), fetchPlayers(sessionId), fetchWaitlist(sessionId)])
-    } catch {
-      setUnlockError('Something went wrong unlocking the session. Please try again.')
+    } catch (err) {
+      setUnlockError(getErrorMessage(err, 'Something went wrong unlocking the session. Please try again.'))
     } finally {
       setIsUnlocking(false)
     }
@@ -155,8 +164,8 @@ function AdminPage() {
     try {
       await axios.patch(`/api/admin/${sessionId}/${adminId}/finaliseSession`)
       await Promise.all([fetchSessionData(sessionId), fetchPlayers(sessionId), fetchWaitlist(sessionId)])
-    } catch {
-      setFinaliseError('Something went wrong finalising the session. Please try again.')
+    } catch (err) {
+      setFinaliseError(getErrorMessage(err, 'Something went wrong finalising the session. Please try again.'))
     } finally {
       setIsFinalising(false)
     }
@@ -169,8 +178,8 @@ function AdminPage() {
     try {
       await axios.patch(`/api/admin/${sessionId}/${adminId}/${playerId}/confirm`)
       await Promise.all([fetchSessionData(sessionId), fetchPlayers(sessionId), fetchWaitlist(sessionId)])
-    } catch {
-      setConfirmError('Something went wrong marking that player as paid. Please try again.')
+    } catch (err) {
+      setConfirmError(getErrorMessage(err, 'Something went wrong marking that player as paid. Please try again.'))
     }
   }
 
@@ -181,8 +190,8 @@ function AdminPage() {
       await axios.patch(`/api/admin/${sessionId}/${adminId}/changeCapacity`, { capacity: newCapacity })
       await Promise.all([fetchSessionData(sessionId), fetchPlayers(sessionId), fetchWaitlist(sessionId)])
       setShowCapacityPopup(false)
-    } catch {
-      setCapacityError('Something went wrong changing the capacity. Please try again.')
+    } catch (err) {
+      setCapacityError(getErrorMessage(err, 'Something went wrong changing the capacity. Please try again.'))
     }
   }
 
@@ -210,8 +219,8 @@ function AdminPage() {
         fetchTeams(sessionId),
       ])
       setShowTeamsPopup(false)
-    } catch {
-      setTeamsError('Something went wrong starting teams mode. Please try again.')
+    } catch (err) {
+      setTeamsError(getErrorMessage(err, 'Something went wrong starting teams mode. Please try again.'))
     }
   }
 
@@ -224,8 +233,8 @@ function AdminPage() {
       await axios.patch(`/api/admin/${sessionId}/${adminId}/${assignTeamTarget.id}/assignTeam`, { team_id: teamId })
       await Promise.all([fetchTeams(sessionId), fetchPlayers(sessionId)])
       setAssignTeamTarget(null)
-    } catch {
-      setAssignTeamError('Something went wrong assigning that player to a team. Please try again.')
+    } catch (err) {
+      setAssignTeamError(getErrorMessage(err, 'Something went wrong assigning that player to a team. Please try again.'))
     }
   }
 
@@ -238,8 +247,8 @@ function AdminPage() {
       await axios.patch(`/api/admin/${sessionId}/${adminId}/${assignPositionTarget.id}/assignPosition`, { position })
       await Promise.all([fetchTeams(sessionId), fetchPlayers(sessionId)])
       setAssignPositionTarget(null)
-    } catch {
-      setAssignPositionError("Something went wrong setting that player's position. Please try again.")
+    } catch (err) {
+      setAssignPositionError(getErrorMessage(err, "Something went wrong setting that player's position. Please try again."))
     }
   }
 
@@ -249,6 +258,8 @@ function AdminPage() {
       : sessionInformation && sessionInformation.player_count > 0
         ? `$${(sessionInformation.cost_cents / sessionInformation.player_count / 100).toFixed(2)} per person`
         : 'No confirmed players yet'
+
+  if (loadError) return <LoadErrorScreen message={loadError} onRetry={loadPage} />
 
   return (
     <div className="flex min-h-screen flex-col items-center bg-gradient-to-b from-emerald-50 via-neutral-50 to-neutral-50 px-6 py-20">

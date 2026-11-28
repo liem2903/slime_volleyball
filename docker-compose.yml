@@ -6,9 +6,31 @@ services:
       POSTGRES_DB: vball
       POSTGRES_USER: postgres
     ports:
-      - "5432:5432"
+      - "55432:5432"            # kept so native dev (npm run dev / npm test) still works
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:                # "healthy" = actually accepting connections, not just started
+      test: ["CMD-SHELL", "pg_isready -U postgres -d vball"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgres://postgres:dev@db:5432/vball   # service name + container port
+      FRONTEND_URL: http://localhost:8080
+    depends_on:
+      db:
+        condition: service_healthy
+    # no ports: only the web container talks to it
+
+  web:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
 
 volumes:
   pgdata:

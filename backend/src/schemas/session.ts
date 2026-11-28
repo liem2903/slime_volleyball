@@ -6,7 +6,7 @@ export const SessionSchema = z.object({
     time_start: string(),
     time_end: string(),
     cost_cents: z.number().nonnegative(),
-    host_email: z.email(),
+    host_email: z.string().trim().toLowerCase().pipe(z.email()),
     host_name: z.string().min(1),
     court_name: z.string().min(1),
     host_is_player: z.boolean()
