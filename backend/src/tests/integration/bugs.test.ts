@@ -368,17 +368,62 @@ describe("Locked session stuck after the last unpaid player leaves", () => {
         expect(await getSessionState(id)).toBe("locked");
     });
 
-    test("a replacement joining the freed slot of a fully-paid locked session owes payment", async () => {
-        // capacity 3: host + paid + pending, so the session is full with nobody waiting.
+    test("joining a locked session with a free slot is waitlisted, not given the slot", async () => {
+        // capacity 3: host + paid + pending; the pending player leaving frees a slot.
         const { id, pending } = await lockedSessionWithOnePaidOnePending(fullAtThree);
 
         await request(app).delete(`/api/players/delete/${id}/${pending.hash}`);
         const res = await request(app).post(`/api/players/create`).send({ name: "Friend", email: "friend@example.com", session_id: id });
 
         expect(res.status).toBe(200);
-        expect(await getPlayerState(res.body.data.id)).toBe("payment_pending");
-        expect(await getSessionPlayerCount(id)).toBe(3);
+        expect(await getPlayerState(res.body.data.id)).toBe("waitlist");
+        expect(await getSessionPlayerCount(id)).toBe(2);
         expect(await getSessionState(id)).toBe("locked");
+    });
+
+    test("a slot holder leaving a locked session that is not full promotes the top waitlister", async () => {
+        // default capacity leaves free slots: host + paid + pending, then two waitlisters.
+        const { id, pending } = await lockedSessionWithOnePaidOnePending();
+        const first = await request(app).post(`/api/players/create`).send({ name: "First", email: "first@example.com", session_id: id });
+        const second = await request(app).post(`/api/players/create`).send({ name: "Second", email: "second@example.com", session_id: id });
+        const countBefore = await getSessionPlayerCount(id);
+
+        await request(app).delete(`/api/players/delete/${id}/${pending.hash}`);
+
+        expect(await getPlayerState(first.body.data.id)).toBe("payment_pending");
+        expect(await getPlayerState(second.body.data.id)).toBe("waitlist");
+        expect(await getSessionPlayerCount(id)).toBe(countBefore);
+    });
+
+    test("a slot holder leaving a locked session with nobody waiting just frees the slot", async () => {
+        const { id, pending } = await lockedSessionWithOnePaidOnePending();
+        const countBefore = await getSessionPlayerCount(id);
+
+        await request(app).delete(`/api/players/delete/${id}/${pending.hash}`);
+
+        expect(await getSessionPlayerCount(id)).toBe(countBefore - 1);
+    });
+
+    test("unlocking fills the free slots from the waitlist, oldest first", async () => {
+        // capacity 4: host + one interested player leaves two free slots.
+        const { id, hash } = await newAdminSession({ ...baseSession, capacity: 4 });
+        await addInterestedPlayer(id, crypto.randomUUID(), "p@example.com");
+        expect((await request(app).patch(`/api/admin/${id}/${hash}/lockSession`).send({ state: "locked" })).status).toBe(200);
+
+        const joiners = [];
+        for (const [i, email] of ["a@example.com", "b@example.com", "c@example.com"].entries()) {
+            const res = await request(app).post(`/api/players/create`).send({ name: email, email, session_id: id });
+            expect(await getPlayerState(res.body.data.id)).toBe("waitlist");
+            await setJoinedAt(res.body.data.id, `2026-01-0${i + 1}T00:00:00Z`);
+            joiners.push(res.body.data.id);
+        }
+
+        expect((await request(app).patch(`/api/admin/${id}/${hash}/unlockSession`)).status).toBe(200);
+
+        expect(await getPlayerState(joiners[0])).toBe("interested");
+        expect(await getPlayerState(joiners[1])).toBe("interested");
+        expect(await getPlayerState(joiners[2])).toBe("waitlist");
+        expect(await getSessionPlayerCount(id)).toBe(4);
     });
 
     test("joining a full locked session is waitlisted and leaves player_count unchanged", async () => {

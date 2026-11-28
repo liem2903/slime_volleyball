@@ -302,9 +302,8 @@ export async function unlockSessionRepository(sessionId: string) {
         // Undo the lock: everyone the lock asked to pay goes back to plain 'interested'.
         await client.query('UPDATE attendances SET state = $1 WHERE session_id = $2 AND state = $3', ["interested", sessionId, "payment_pending"]);
 
-        // Joins take free slots in either state, so this is normally a no-op. It is kept as a
-        // safeguard: an unlocked session with free slots and a waitlist is inconsistent, so fill
-        // the room oldest-first, the same way changeCapacity does.
+        // Joins to a locked session are always waitlisted, even with free slots. Now that it is
+        // unlocked, fill the free room from the waitlist oldest-first, the same way changeCapacity does.
         const room = session_data[0].capacity - session_data[0].player_count;
         let player_count = session_data[0].player_count;
 

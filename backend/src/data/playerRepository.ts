@@ -68,13 +68,14 @@ export async function createPlayerRepository(session_id: string, name: string, e
         // completed / teams / cancelled sessions are closed.
         if (!JOINABLE_STATES.includes(currentSession[0].state)) throw new BadRequestError("Session is not open to new players", "WRONG STATE");
 
-        // Take a free slot if there is one, in either joinable state, so there is never a free slot
-        // while someone waits. A player taking a slot in a locked session owes the price fixed at
-        // lock time straight away, the same as a waitlister promoted by releaseSlot.
-        const { rowCount } = await client.query(`UPDATE sessions SET player_count = player_count + 1 WHERE id = $1 AND player_count < capacity`, [session_id]);
-
-        if (rowCount !== 1) attendance_state = "waitlist";
-        else attendance_state = currentSession[0].state === "locked" ? "payment_pending" : "interested";
+        // A locked session never hands out slots to new joiners: they always go on the waitlist.
+        // A slot only reaches them when a slot holder leaves and they are promoted (releaseSlot).
+        if (currentSession[0].state === "locked") {
+            attendance_state = "waitlist";
+        } else {
+            const { rowCount } = await client.query(`UPDATE sessions SET player_count = player_count + 1 WHERE id = $1 AND player_count < capacity`, [session_id]);
+            attendance_state = rowCount === 1 ? "interested" : "waitlist";
+        }
             
         await client.query(`INSERT INTO attendances (id, name, email, user_token_hash, state, session_id, joined_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`, [player_id, name, email, user_token_hash, attendance_state, session_id, joined_at]);
         await client.query('COMMIT');

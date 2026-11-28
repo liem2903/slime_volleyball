@@ -11,11 +11,14 @@ type LockedSession = { player_count: number; capacity: number; state: string };
  * Call after a slot-holding player has been removed, inside the caller's transaction and
  * with the session row already locked (SELECT ... FOR UPDATE).
  *
- * If the session was full, the earliest waitlister takes over the freed slot and player_count
- * stays the same. Otherwise (or if nobody is waiting) player_count goes down by one.
+ * The earliest waitlister takes over the freed slot (player_count stays the same) when the
+ * session is locked - joiners there are always waitlisted, even with free slots - or when an
+ * unlocked session was full. Otherwise, or if nobody is waiting, player_count goes down by one.
  */
 export async function releaseSlot(client: PoolClient, sessionId: string, session: LockedSession) {
-    if (session.player_count >= session.capacity) {
+    // A locked session always hands a freed slot to the waitlist; an unlocked one only when full
+    // (otherwise nobody is waiting there).
+    if (session.state === "locked" || session.player_count >= session.capacity) {
         const { rows } = await client.query(
             `SELECT id FROM attendances WHERE session_id = $1 AND state = 'waitlist' ORDER BY joined_at ASC LIMIT 1 FOR UPDATE`,
             [sessionId]
