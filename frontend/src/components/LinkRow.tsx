@@ -1,7 +1,17 @@
 import { useState } from 'react'
 
-function LinkRow({ label, value }: { label: string; value: string }) {
+const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+
+function LinkRow({ label, value, isPrivate = false }: { label: string; value: string; isPrivate?: boolean }) {
   const [copied, setCopied] = useState(false)
+
+  const handleShare = async () => {
+    try {
+      await navigator.share({ title: label, url: value })
+    } catch {
+      // User dismissed the share sheet, or sharing failed: the copy button still works.
+    }
+  }
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(value)
@@ -14,6 +24,17 @@ function LinkRow({ label, value }: { label: string; value: string }) {
       <p className="text-xs font-medium uppercase tracking-wide text-neutral-400">{label}</p>
       <div className="mt-1 flex items-center gap-2">
         <p className="flex-1 truncate font-mono text-sm text-neutral-700">{value}</p>
+        {canShare && (
+          <button
+            onClick={handleShare}
+            title="Share or save this link"
+            className="shrink-0 cursor-pointer rounded-full p-1.5 text-neutral-400 transition-colors duration-150 hover:bg-neutral-100 hover:text-neutral-600 active:bg-neutral-200"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
+              <path d="M13 4.5a2.5 2.5 0 11.702 1.737L6.97 9.604a2.518 2.518 0 010 .792l6.733 3.367a2.5 2.5 0 11-.671 1.341l-6.733-3.367a2.5 2.5 0 110-3.475l6.733-3.367A2.52 2.52 0 0113 4.5z" />
+            </svg>
+          </button>
+        )}
         <button
           onClick={handleCopy}
           title="Copy to clipboard"
@@ -31,6 +52,11 @@ function LinkRow({ label, value }: { label: string; value: string }) {
           )}
         </button>
       </div>
+      {isPrivate && (
+        <p className="mt-2 text-xs text-amber-600">
+          Save this link somewhere safe: it's the only way back in. It's also kept in this browser for a week after the session.
+        </p>
+      )}
     </div>
   )
 }

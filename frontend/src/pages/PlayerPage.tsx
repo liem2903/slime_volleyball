@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import axios from 'axios'
 import { getErrorMessage, getLoadErrorMessage } from '../lib/apiError'
 import LoadErrorScreen from '../components/LoadErrorScreen'
+import { removeLink, saveLink } from '../lib/savedLinks'
 import { playClickSound } from '../lib/sound'
 import PersonRow from '../components/PersonRow'
 import StatusBadge from '../components/StatusBadge'
@@ -38,6 +39,7 @@ function PlayerPage() {
       time_end: convertTimeToMeredian(sessionInfo.time_end),
     }
     setSessionInformation(newSessionInfo)
+    return sessionInfo
   }
 
   const fetchPlayers = async (sessionId: string | undefined) => {
@@ -64,7 +66,18 @@ function PlayerPage() {
   const loadPage = async () => {
     setLoadError(null)
     try {
-      await Promise.all([fetchSessionData(sessionId), fetchPlayers(sessionId), fetchWaitlist(sessionId), fetchMyId(), fetchTeams(sessionId)])
+      const [sessionInfo] = await Promise.all([fetchSessionData(sessionId), fetchPlayers(sessionId), fetchWaitlist(sessionId), fetchMyId(), fetchTeams(sessionId)])
+      if (sessionId) {
+        saveLink({
+          role: 'player',
+          sessionId,
+          link: window.location.origin + window.location.pathname,
+          courtName: sessionInfo.court_name,
+          date: sessionInfo.date,
+          timeStart: sessionInfo.time_start,
+          timeEnd: sessionInfo.time_end,
+        })
+      }
     } catch (err) {
       setLoadError(getLoadErrorMessage(err))
     }
@@ -85,6 +98,7 @@ function PlayerPage() {
       await Promise.all([fetchPlayers(sessionId), fetchWaitlist(sessionId)])
 
       setHasLeft(true)
+      removeLink(window.location.pathname)
     } catch (err) {
       setLeaveError(getErrorMessage(err, 'Something went wrong. Please try again.'))
     } finally {

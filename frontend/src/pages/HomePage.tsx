@@ -4,6 +4,8 @@ import { playClickSound } from '../lib/sound'
 import createPlaceholderSession from '../lib/createPlaceholderSession'
 import LinkRow from '../components/LinkRow'
 import JoinInfoPopup from '../components/JoinInfoPopup'
+import SavedSessions from '../components/SavedSessions'
+import { saveLink } from '../lib/savedLinks'
 import type { Links, Session } from '../types'
 
 function HomePage() {
@@ -30,7 +32,7 @@ function HomePage() {
           </button>
         ) : (
           <div className="space-y-3">
-            <LinkRow label="Your host link" value={session.hostLink} />
+            <LinkRow label="Your host link" value={session.hostLink} isPrivate />
             <LinkRow label="Share with players" value={session.joinLink} />
             {session.courtName && (
               <p className="text-center text-sm text-neutral-400">
@@ -56,12 +58,24 @@ function HomePage() {
         )}
       </div>
 
+      {!session && <SavedSessions />}
+
       {isPopupOpen && (
         <JoinInfoPopup
           onClose={() => setIsPopupOpen(false)}
           onSubmit={async (host_email, host_name, capacity, date, time_start, time_end, cost_cents, court_name, host_is_player) => {
             const session_details = {capacity, date, time_start, time_end, cost_cents, host_email, host_name, court_name, host_is_player,};
             const links: Links = (await axios.post("/api/session/create", session_details)).data.data;
+            saveLink({
+              role: 'host',
+              sessionId: links.session_id,
+              link: links.host_link,
+              joinLink: links.join_link,
+              courtName: court_name,
+              date,
+              timeStart: time_start,
+              timeEnd: time_end,
+            })
             setSession(createPlaceholderSession(capacity, date, time_start, time_end, cost_cents, links.host_link, links.join_link, court_name))
             setIsPopupOpen(false)
           }}

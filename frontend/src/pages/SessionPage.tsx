@@ -11,12 +11,15 @@ import type { WaitList, Player, SessionResult, PlayerResponse, Team } from '../t
 import axios from 'axios'
 import { getLoadErrorMessage } from '../lib/apiError'
 import LoadErrorScreen from '../components/LoadErrorScreen'
+import { saveLink } from '../lib/savedLinks'
 
 function SessionPage() {
   const [isPopupOpen, setIsPopupOpen] = useState(false)
   const [playerLink, setPlayerLink] = useState<string | null>(null)
   // Placeholder join flow (no backend yet) — swap for real state once players come from the API.
   const [ sessionInformation, setSessionInformation ] = useState<SessionResult>();
+  // Unformatted copy, needed to save the player's link with a real date.
+  const [ rawSessionInformation, setRawSessionInformation ] = useState<SessionResult>();
   const [ players, setPlayers ] = useState<Player[]>([]);
   const [ waitlist, setWaitlist ] = useState<WaitList[]>([]);
   const [ teams, setTeams ] = useState<Team[]>([]);
@@ -29,6 +32,7 @@ function SessionPage() {
 
       let new_session_info: SessionResult = {...sessionInfo, date: convertDateToAbbreviation(sessionInfo.date), time_start: convertTimeToMeredian(sessionInfo.time_start), time_end: convertTimeToMeredian(sessionInfo.time_end)}
       setSessionInformation(new_session_info);
+      setRawSessionInformation(sessionInfo);
     }
 
     const fetchPlayers = async(sessionId: string | undefined) => {
@@ -125,7 +129,7 @@ function SessionPage() {
 
       {playerLink ? (
         <div className="mt-16 w-full max-w-sm">
-          <LinkRow label="Your link" value={playerLink} />
+          <LinkRow label="Your link" value={playerLink} isPrivate />
         </div>
       ) : isOver ? (
         <div
@@ -176,6 +180,17 @@ function SessionPage() {
               setPlayers((prev) => [...prev, { id: player.id, name: player.name, state: player.user_state }]);
             }
             setPlayerLink(player.user_link);
+            if (rawSessionInformation && sessionId) {
+              saveLink({
+                role: 'player',
+                sessionId,
+                link: player.user_link,
+                courtName: rawSessionInformation.court_name,
+                date: rawSessionInformation.date,
+                timeStart: rawSessionInformation.time_start,
+                timeEnd: rawSessionInformation.time_end,
+              });
+            }
             setIsPopupOpen(false);
           }}
         />
