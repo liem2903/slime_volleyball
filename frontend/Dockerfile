@@ -11,6 +11,11 @@ RUN npm run build
 
 # ---------- Stage 2: serve it with nginx (no Node in the final image) ----------
 FROM nginx:alpine
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Defaults suit docker-compose; Railway overrides PORT and API_UPSTREAM via service variables.
+ENV PORT=80 \
+    API_UPSTREAM=http://api:3001 \
+    NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+# The image renders templates/*.template into conf.d/ (replacing its default.conf) at startup.
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80
