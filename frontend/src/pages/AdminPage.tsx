@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import axios from 'axios'
 import { getErrorMessage, getLoadErrorMessage } from '../lib/apiError'
 import LoadErrorScreen from '../components/LoadErrorScreen'
+import LoadingScreen from '../components/LoadingScreen'
 import { saveLink } from '../lib/savedLinks'
 import { useLiveRefresh } from '../lib/useLiveRefresh'
 import { playClickSound } from '../lib/sound'
@@ -23,6 +24,8 @@ function AdminPage() {
 
   const [sessionInformation, setSessionInformation] = useState<SessionResult>()
   const [loadError, setLoadError] = useState<string | null>(null)
+  // True until the first full load finishes; background refreshes don't touch it.
+  const [isLoading, setIsLoading] = useState(true)
   const [players, setPlayers] = useState<Player[]>([])
   const [waitlist, setWaitlist] = useState<WaitList[]>([])
   const [kickError, setKickError] = useState<string | null>(null)
@@ -92,6 +95,7 @@ function AdminPage() {
 
   const loadPage = async () => {
     setLoadError(null)
+    setIsLoading(true)
     try {
       const sessionInfo = await refresh()
       if (sessionId) {
@@ -108,6 +112,8 @@ function AdminPage() {
       }
     } catch (err) {
       setLoadError(getLoadErrorMessage(err))
+    } finally {
+      setIsLoading(false)
     }
   }
 
@@ -274,6 +280,7 @@ function AdminPage() {
         : 'No confirmed players yet'
 
   if (loadError) return <LoadErrorScreen message={loadError} onRetry={loadPage} />
+  if (isLoading) return <LoadingScreen />
 
   return (
     <div className="flex min-h-screen flex-col items-center bg-gradient-to-b from-emerald-50 via-neutral-50 to-neutral-50 px-6 py-20">

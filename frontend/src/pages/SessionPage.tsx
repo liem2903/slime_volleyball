@@ -11,6 +11,7 @@ import type { WaitList, Player, SessionResult, PlayerResponse, Team } from '../t
 import axios from 'axios'
 import { getLoadErrorMessage } from '../lib/apiError'
 import LoadErrorScreen from '../components/LoadErrorScreen'
+import LoadingScreen from '../components/LoadingScreen'
 import { saveLink } from '../lib/savedLinks'
 
 function SessionPage() {
@@ -25,6 +26,8 @@ function SessionPage() {
   const [ teams, setTeams ] = useState<Team[]>([]);
   const { sessionId } = useParams<string>();
   const [ loadError, setLoadError ] = useState<string | null>(null);
+  // True until the first full load finishes.
+  const [ isLoading, setIsLoading ] = useState(true);
 
   const loadPage = async () => {
     const fetchSessionData = async (sessionId: string | undefined) => {
@@ -51,10 +54,13 @@ function SessionPage() {
     }
 
     setLoadError(null)
+    setIsLoading(true)
     try {
       await Promise.all([fetchSessionData(sessionId), fetchPlayers(sessionId), fetchWaitlist(sessionId), fetchTeams(sessionId)])
     } catch (err) {
       setLoadError(getLoadErrorMessage(err))
+    } finally {
+      setIsLoading(false)
     }
   }
 
@@ -69,6 +75,7 @@ function SessionPage() {
   const isOver = isCompleted || isCancelled
 
   if (loadError) return <LoadErrorScreen message={loadError} onRetry={loadPage} />
+  if (isLoading) return <LoadingScreen />
 
   return (
     <div className="flex min-h-screen flex-col items-center bg-gradient-to-b from-emerald-50 via-neutral-50 to-neutral-50 px-6 py-20">
